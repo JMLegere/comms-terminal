@@ -2766,8 +2766,12 @@ def thread_text(v, raw=None, context=None) -> str:
     return "\n".join(lines) + "\n"
 
 
+DRAFT_HISTORY_THREADS, DRAFT_HISTORY_MESSAGES = 10, 20
+
+
 def draft_history(db, kind, connection_id, destination, files=None) -> list | None:
-    """Thread views of a Draft's Captured history; None until the recipient is exact."""
+    """Thread views of a Draft's Captured history, the newest Threads and their newest messages; None until the
+    recipient is exact."""
     fmt = FORMATS[kind]
     addresses = fmt.destinations(destination)
     exact = bool(addresses) and (fmt.cc_subject or len(addresses) == 1) and \
@@ -2777,7 +2781,11 @@ def draft_history(db, kind, connection_id, destination, files=None) -> list | No
     threads = {t.id: t for a in addresses for t in (
         inbox.channel_threads(db, connection_id, a) if fmt.identity is None else
         inbox.recipient_threads(db, fmt.identity, a.lower() if fmt.identity == "email" else a))}
-    return [inbox.thread_view(db, t.id, files) for t in threads.values()]
+    # A Slack channel's history is everything said in it (#dev: 175 Threads, 1,585 messages, one Thread of 377),
+    # which the app cannot render (Jeremy, 2026-11-29): keep only the newest.
+    newest = sorted(threads.values(), key=lambda t: t.id, reverse=True)[:DRAFT_HISTORY_THREADS]
+    return [v | {"messages": v["messages"][-DRAFT_HISTORY_MESSAGES:]}
+            for v in (inbox.thread_view(db, t.id, files) for t in newest)]
 
 
 def connection_label(connection) -> str:
