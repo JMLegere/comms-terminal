@@ -999,3 +999,31 @@ def test_cancelled_reply_callbacks_preserve_material_warning_and_draft(tmp_path,
             release.set()
 
     run(app, [scenario])
+
+
+def test_channel_draft_history_keeps_only_the_newest_threads(tmp_path):
+    """A busy Slack channel (#dev: 175 Threads, one of 377 messages) made draft.view too big for the app to render."""
+    from datetime import timedelta
+    from comms_terminal.tui import DRAFT_HISTORY_MESSAGES, DRAFT_HISTORY_THREADS, draft_history
+    db = inbox.connect(str(tmp_path / "history.db"))
+    inbox.migrate(db)
+    now = datetime.now(timezone.utc)
+    with db:
+        db.execute("INSERT INTO connections (id, platform, external_id, self_id, label, connected_at, probed_at)"
+                   " VALUES (1, 'slack', 'T1', 'UME', 'Slack', ?, ?)", (now.isoformat(), now.isoformat()))
+    threads, busy = DRAFT_HISTORY_THREADS + 3, DRAFT_HISTORY_MESSAGES + 5
+
+    def say(day, n):  # a quiet day between days starts a new Thread (FR-4b)
+        ts = f"{day * 1000 + n}.000001"
+        inbox.ingest(db, inbox.Incoming(
+            1, "C1", "channel", "MESSAGE", f"C1:{ts}", inbox.Identity("slack_user", "UOTHER"),
+            now - timedelta(days=2 * (threads - day), minutes=-n), f"Day {day} message {n}.",
+            data={"channel": "C1", "ts": ts}))
+    for day in range(threads):
+        for n in range(busy if day == threads - 1 else 1):
+            say(day, n)
+    views = draft_history(db, "slack", 1, "#dev <C1>")
+    titles = [v["messages"][0]["content"] for v in views]
+    assert len(views) == DRAFT_HISTORY_THREADS and "Day 0 message 0." not in titles
+    newest = views[0]["messages"]
+    assert len(newest) == DRAFT_HISTORY_MESSAGES and newest[-1]["content"] == f"Day {threads - 1} message {busy - 1}."
