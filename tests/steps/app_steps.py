@@ -269,6 +269,26 @@ def later_text_saved(app):
     assert app.composer["saved"] == [["First words", 1], ["First words and more", 2]]
 
 
+@given("the App opens an exact Slack Reply Draft")
+def app_opens_exact_slack_reply():
+    pass
+
+
+@when(parsers.parse('Jeremy edits and saves it with the saved target "{state}"'))
+def edit_exact_slack_reply(app, state):
+    app.composer = composer_view(f"exact-slack-save:{state}")
+
+
+@then(parsers.parse('the App saves against "{target}" and the edit is "{result}"'))
+def exact_slack_reply_save(app, target, result):
+    assert app.composer["saved"] == [{
+        "thread_id": "thread-1", "body": "Edited text", "expected_revision": 1,
+        "expected_reply_to_activity_id": target,
+    }]
+    assert app.composer["body"] == "Edited text"
+    assert app.composer["unsaved"] == app.composer["refused"] == (result == "kept")
+
+
 @when("Jeremy presses Ctrl Enter and chooses Send now in the Draft editor")
 def send_in_app_draft_editor(app):
     app.draft_send = composer_view(f"send:{app.draft_kind}:{getattr(app, 'empty_draft_field', '')}")
@@ -1116,6 +1136,36 @@ def case_press_a(app):
 @then("the card unfolds with its reply row open on the saved words, To filled from the Thread")
 def case_reply_open(app):
     assert app.phase5 == {"reply": "t1", "text": "Saved words", "to": "ana@example.test", "unfolded": True}
+
+
+@given("an open Slack Reply Draft on a Case card")
+def case_slack_reply(app):
+    pass
+
+
+@when("a newer Reply Draft arrives while the Case reloads")
+def case_slack_reply_reload(app):
+    app.phase5 = phase5_view("reply-refresh")
+    app.stale_case_reply = phase5_view("reply-refresh-stale")
+
+
+@then("a clean Composer saves against the newer Reply Draft, while unsaved edits and later openings stay intact")
+def case_slack_reply_refreshed(app):
+    assert app.phase5["texts"] == ["Original reply", "Replacement reply", "Local unsaved reply"]
+    assert app.phase5["staged"] == ["replacement.txt"]
+    assert app.phase5["writes"] == [
+        {"thread_id": "t1", "body": "Edited replacement", "expected_revision": 2, "expected_reply_to_activity_id": "a2"},
+        {"thread_id": "t1", "body": "Local unsaved reply", "expected_revision": 3, "expected_reply_to_activity_id": "a2"},
+    ]
+    assert app.phase5["saved"] == "Edited replacement"
+    assert app.phase5["refused"] is True
+    assert app.phase5["reads"] == ["t1", "t1", "t1"]  # open and two rows events; never the other card
+    assert app.stale_case_reply == {
+        "afterOlderLoad": "Replacement reply",
+        "afterReopen": "Reopened reply",
+        "afterLeaving": "Reopened reply",
+        "otherCaseReads": [],
+    }
 
 
 @given("email Tasks in the App with a Reply Draft and with a New Thread Draft")

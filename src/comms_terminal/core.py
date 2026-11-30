@@ -1,7 +1,7 @@
 """Comms Terminal's Local core (ADR 0013): the laptop copy, the write queue and the sync with the Service, served to
 the App as the Local API.
 
-The core reuses the Console's machinery unchanged: `remote.Link`, `remote.Remote` and `remote.Syncer` keep the copy
+The core reuses the Console's machinery: `remote.Link`, `remote.Remote` and `remote.Syncer` keep the copy
 current (ADR 0012), and `remote.proxy` applies each write to the copy at once and queues it for the Service. The core
 plays the part the Console plays for them (`call_from_thread`, `notify`, `apply_snapshot`, `check_copy`,
 `set_online`), running all database work on one worker thread, as the Console runs it on its app thread.
@@ -25,7 +25,7 @@ import threading
 import time
 import urllib.request
 import uuid
-from concurrent.futures import Future, ThreadPoolExecutor
+from concurrent.futures import Future, ThreadPoolExecutor, wait
 from datetime import datetime
 from importlib import resources
 from pathlib import Path
@@ -39,6 +39,7 @@ GENERATION = 1  # the Local API's protocol generation: a breaking change starts 
 FILES = ("127.0.0.1", 8789)  # the Service's file server, through the link's forward (remote.FILES_FORWARD)
 HEARTBEAT = 15  # seconds between heartbeat events
 BACKLOG = 1000  # events a slow subscriber may fall behind before it gets "missed"
+REPLY_SAVE_TIMEOUT = 40  # the relay has a 30s socket timeout and up to 5s to clean up
 MAX_IMAGE = 5 * 1024 * 1024  # a remote image larger than this stays as its alt text
 ORIGINS = ("view", "panel")
 VIEW_ONLY = set(agent.CONSOLE_ONLY) | {"commands.undo"}  # a Panel may not send, do Tasks, undo, or make upload links
@@ -1219,12 +1220,16 @@ class Core:
         except TypeError as e:
             raise ApiError(-32602, str(e)) from None
         target = getattr(self.proxies[module], fn) if self.proxies else real
+        # The App must keep the text unsaved until the Service accepts the exact Slack target.
+        receipt = Future() if (self.proxies is not None and origin == "view" and name == "inbox.save_reply_draft"
+                               and kwargs.get("expected_reply_to_activity_id") is not None) else None
+        target_kwargs = kwargs if receipt is None else kwargs | {"_receipt": receipt}
 
         def run():
             try:
                 inbox.admit(self.db, name, (), kwargs)  # a call into an off Module is refused (ADR 0017)
                 with commands.source("app"):  # the App's Commands (ADR 0021)
-                    result = target(self.db, **kwargs)
+                    result = target(self.db, **target_kwargs)
                 if self.proxies is None:
                     self.db.commit()
             finally:
@@ -1232,6 +1237,11 @@ class Core:
             return result
         result = self.call_from_thread(run)
         self.publish("rows", {"changed": None, "cause": name})
+        if receipt is not None:
+            # The write stays queued on timeout; never block the database worker waiting for the relay.
+            if not wait((receipt,), timeout=REPLY_SAVE_TIMEOUT).done:
+                raise ApiError(-32000, "The inbox service did not confirm this Reply Draft save. It may still be applied.")
+            result = receipt.result()
         return remote.encode(result)
 
     def _raw(self, name) -> bytes:

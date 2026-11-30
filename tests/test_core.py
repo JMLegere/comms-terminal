@@ -145,6 +145,79 @@ def test_a_create_mints_the_same_id_on_the_service(service, laptop_core):
     assert [x["id"] for x in inbox.cases(sdb)] == [case_id]
 
 
+@pytest.mark.parametrize("outcome", ["accepted", "stale-pin", "timeout"])
+def test_app_pinned_reply_save_returns_the_service_outcome(service, laptop_core, tmp_path, monkeypatch, outcome):
+    _, sdb, _, tid = service
+    c, rem, syncer = laptop_core
+    at = datetime.now(timezone.utc)
+    pins = []
+    for index in (1, 2):
+        ts = f"{int(at.timestamp())}.{index:06d}"
+        native_id = f"D0ANA:{ts}"
+        inbox.ingest(sdb, inbox.Incoming("2", "D0ANA", "im", "MESSAGE", native_id,
+                                         inbox.Identity("slack_user", "U0ANA"), at, "Pin this",
+                                         data={"channel": "D0ANA", "ts": ts}))
+        pins.append(sdb.execute("SELECT id FROM activities WHERE native_id = ?", (native_id,)).fetchone()[0])
+    pin, replacement = pins
+    original = inbox.save_reply_draft(sdb, tid, "Original draft", reply_to_activity_id=pin)
+    snapshot = syncer.once(timeout=8)
+    assert snapshot is not None
+    c.call_from_thread(c.apply_snapshot, syncer, snapshot)
+    if outcome == "stale-pin":
+        inbox.delete_draft(sdb, original["id"])
+        service_draft = inbox.save_reply_draft(sdb, tid, "Different target", reply_to_activity_id=replacement)
+    else:
+        service_draft = inbox.save_reply_draft(sdb, tid, "More recent draft", expected_reply_to_activity_id=pin)
+
+    entered, release, post = threading.Event(), threading.Event(), rem.post
+
+    def hold_call(target, path, payload, timeout):
+        if path == "/call":
+            entered.set()
+            assert release.wait(5)
+        return post(target, path, payload, timeout)
+
+    monkeypatch.setattr(rem, "post", hold_call)
+    if outcome == "timeout":
+        monkeypatch.setattr(core, "REPLY_SAVE_TIMEOUT", 0)
+    with local_rpc(c, tmp_path) as rpc:
+        send = {"jsonrpc": "2.0", "id": 1, "method": "command.inbox.save_reply_draft",
+                "params": {"origin": "view", "thread_id": tid, "body": "Desktop edit",
+                           "expected_reply_to_activity_id": pin, "expected_revision": original["revision"]}}
+        rpc.write(json.dumps(send).encode() + b"\n")
+        rpc.flush()
+        try:
+            assert entered.wait(3)
+            assert c.call_from_thread(inbox.reply_draft, c.db, tid)["body"] == "Desktop edit"
+            assert inbox.reply_draft(sdb, tid) == service_draft
+            assert rem.busy == 1
+            if outcome == "timeout":
+                answer = json.loads(rpc.readline())
+                assert "result" not in answer and "may still be applied" in answer["error"]["message"]
+        finally:
+            release.set()
+        if outcome != "timeout":
+            answer = json.loads(rpc.readline())
+    assert rem.drain(3) and rem.fresh.is_set()
+    if outcome == "stale-pin":
+        assert "error" in answer and "result" not in answer, answer
+        assert answer["error"]["data"] == {"type": "inbox.DraftConflict"}
+        assert answer["error"]["code"] == -32010 and "Slack target changed" in answer["error"]["message"]
+        assert rem.unconfirmed == []
+        assert inbox.reply_draft(sdb, tid) == service_draft
+        rem.fresh.clear()
+        snapshot = syncer.once(timeout=8)
+        assert snapshot is not None
+        c.call_from_thread(c.apply_snapshot, syncer, snapshot)
+        assert c.call_from_thread(inbox.reply_draft, c.db, tid) == service_draft
+    else:
+        saved = inbox.reply_draft(sdb, tid)
+        assert saved["body"] == "Desktop edit" and saved["reply_to_activity_id"] == pin
+        assert saved["revision"] == service_draft["revision"] + 1
+        if outcome == "accepted":
+            assert answer["result"] == saved
+
+
 def test_a_restarted_core_keeps_syncing_from_its_saved_base(service, laptop_core, tmp_path):
     """A second start finds base.db: the Syncer loads it on the main thread; the core must still apply on its own."""
     _, sdb, sock, tid = service
@@ -258,7 +331,7 @@ def test_prep_brief_does_not_block_local_api_queries(laptop_core, tmp_path, monk
 
 
 @contextmanager
-def prep_rpc(c, tmp_path):
+def local_rpc(c, tmp_path):
     path = tmp_path / "core.sock"
     server = core.serve(c, path)
     threading.Thread(target=server.serve_forever, daemon=True).start()
@@ -282,7 +355,7 @@ def test_prep_brief_rejects_duplicate_meeting_id_on_local_socket(laptop_core, tm
         return 200, {"status": "missing"}
 
     monkeypatch.setattr(remote, "post", post)
-    with prep_rpc(c, tmp_path) as rpc:
+    with local_rpc(c, tmp_path) as rpc:
         rpc.write(b'{"jsonrpc":"2.0","id":1,"method":"prep.brief","params":{"origin":"view",'
                   b'"meeting_id":"tana:event:site-visit","meeting_id":"tana:event:other"}}\n')
         rpc.flush()
@@ -318,7 +391,7 @@ def test_prep_brief_deadline_includes_queue_wait(
     if waited is None:
         answer = call(c, "prep.brief", meeting_id="tana:event:site-visit")
     else:
-        with prep_rpc(c, tmp_path) as rpc:
+        with local_rpc(c, tmp_path) as rpc:
             rpc.write(b'{"jsonrpc":"2.0","id":1,"method":"prep.brief",'
                       b'"params":{"origin":"view","meeting_id":"tana:event:site-visit"}}\n')
             rpc.flush()

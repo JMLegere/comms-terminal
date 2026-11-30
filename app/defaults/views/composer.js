@@ -43,7 +43,7 @@ export class Composer {
     this.opts = opts;
     this.draft = null;  // the Draft as last read or saved, with its revision; null for a reply not yet saved
     this.server = null; // the stored Draft as last read
-    this.reply = null;  // a Reply Draft: { thread, key (the Thread id it is saved under), mode, envelope }
+    this.reply = null;  // a Reply Draft: Thread, saved Draft key, envelope, mode, and the target of the text shown
     this.info = {};     // a New Thread Draft: draft.view's labels and Connections
     this.staged = [];
     this.ghost = {};
@@ -96,7 +96,7 @@ export class Composer {
     const e = await call("reply.envelope", { thread_id: thread, mode }).catch((err) => { toast(String(err), "error"); return null; });
     if (!e || at !== this.opened) return false;
     if (!e.takes_replies) { toast("This thread takes no replies.", "warning"); return false; }
-    this.reply = { thread, key: key ?? thread, mode, envelope: e };
+    this.reply = { thread, key: key ?? thread, mode, envelope: e, replyToActivityId: draft?.reply_to_activity_id };
     this.draft = this.server = draft ?? null;
     this.staged = staged ?? [];
     this.info = {};
@@ -120,7 +120,10 @@ export class Composer {
     }
     const newer = draft?.id !== this.draft?.id || draft?.revision !== this.draft?.revision;
     this.draft = draft ?? null;
-    if (newer) this.fill(draft);
+    if (newer) {
+      this.reply.replyToActivityId = draft?.reply_to_activity_id;
+      this.fill(draft);
+    }
   }
 
   /** Shows a Draft read with draft.view; an agent's newer save replaces the fields only while nothing is unsaved. */
@@ -172,7 +175,9 @@ export class Composer {
       let saved;
       if (reply) {
         saved = await call("command.inbox.save_reply_draft", { thread_id: reply.key, body: v.body,
-          ...(d?.revision ? { expected_revision: d.revision } : {}), ...(this.email() ? { to: v.to, cc: v.cc } : {}) });
+          ...(d?.revision ? { expected_revision: d.revision } : {}),
+          ...(reply.replyToActivityId ? { expected_reply_to_activity_id: reply.replyToActivityId } : {}),
+          ...(this.email() ? { to: v.to, cc: v.cc } : {}) });
       } else {
         const r = await call("command.inbox.save_draft", { values: v, draft_id: d.id, expected_revision: d.revision });
         saved = { ...d, ...(values ?? {}), revision: r.revision };

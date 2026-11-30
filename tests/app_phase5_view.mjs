@@ -1,6 +1,6 @@
 // Phase 5: Calendar, Cases and Tasks as the Console's (AS-CONF-14..16), run in the shipped views.
-// Usage: node --experimental-vm-modules app_phase5_view.mjs join|fold|reply|task-stale|task-reload|task-enter|undo|scheduled|grid
-import { answers, calls, cx, input, load, ran, settle, state, tasks, texts, toasts } from "./app_view_kit.mjs";
+// Usage: node --experimental-vm-modules app_phase5_view.mjs <scenario> (see case labels below)
+import { answers, calls, cx, emitEvent, input, load, ran, settle, state, tasks, texts, toasts } from "./app_view_kit.mjs";
 
 const kase = process.argv[2];
 const out = {};
@@ -32,6 +32,78 @@ if (kase === "join") { // D95: o toasts the link; Ctrl+click opens it
     c.command("reply_all", cx);
     await settle();
     out.reply = c.composer.reply?.thread; out.text = c.composer.body.value(); out.to = c.composer.to.value(); out.unfolded = !c.toggled.has("t1");
+  }
+} else if (kase === "reply-refresh" || kase === "reply-refresh-stale") {
+  const Case = await load("case"), c = new Case();
+  const cards = ["t1", "t2"].map((id) => ({ id, messages: [] }));
+  answers["case.view"] = ({ case_id }) => ({ title: case_id, timeline: [], cards: case_id === "case-1" ? cards : [cards[1]] });
+  answers["reply.envelope"] = { takes_replies: true, email: false, to: ["#case"], cc: [], later: {} };
+  const draft = (body, revision, target) => ({ id: "d1", body, revision, reply_to_activity_id: target, kind: "slack" });
+  const response = (d, staged = []) => ({ view: {}, reply_draft: d, staged, drafts: [d], senders: [], cases: [] });
+  const original = draft("Original reply", 1, "a1");
+  let stored = original, staged = [];
+  answers["thread.view"] = () => response(stored, staged);
+  state.page = "case"; state.case = "case-1";
+  c.init({}, cx); tasks.splice(1); // keep only the initial load; event loops remain subscribed
+  await settle();
+  c.command("reply_all", cx); await settle();
+  const body = c.composer.body;
+  const rows = async () => { emitEvent({ kind: "rows" }); await Promise.resolve(); };
+  const reads = (from = 0) => calls.slice(from).filter((x) => x.method === "thread.view").map((x) => x.params.thread_id);
+  if (kase === "reply-refresh") {
+    const type = (text) => { body.set_value(text); body.fire("change", cx); };
+    out.texts = [body.value()];
+    out.writes = [];
+    answers["command.inbox.save_reply_draft"] = (p) => {
+      out.writes.push(p);
+      if (p.expected_reply_to_activity_id !== stored.reply_to_activity_id || p.expected_revision !== stored.revision) {
+        throw new Error("Reply Draft changed");
+      }
+      return (stored = { ...stored, body: p.body, revision: stored.revision + 1 });
+    };
+    c.command("next", cx); // the open Composer is not necessarily on the selected card
+    stored = draft("Replacement reply", 2, "a2");
+    staged = [{ name: "replacement.txt" }];
+    await rows(); await settle();
+    out.texts.push(body.value());
+    out.staged = c.composer.staged.map((file) => file.name);
+    type("Edited replacement");
+    c.command("save", cx); await settle();
+    out.saved = stored.body;
+    type("Local unsaved reply");
+    stored = draft("Later replacement", 4, "a4");
+    await rows(); await settle();
+    out.texts.push(body.value());
+    c.command("save", cx); await settle();
+    out.refused = c.composer.unsaved && stored.body === "Later replacement";
+    out.reads = reads();
+  } else {
+    const deferReload = async () => {
+      const response = Promise.withResolvers(), answer = answers["thread.view"];
+      answers["thread.view"] = () => response.promise;
+      await rows();
+      const [loadTask] = tasks.splice(0);
+      answers["thread.view"] = answer;
+      return [response.resolve, loadTask];
+    };
+    const [arriveOlder, olderLoad] = await deferReload();
+    stored = draft("Replacement reply", 2, "a2");
+    await rows(); await settle();
+    arriveOlder(response(original)); await olderLoad;
+    out.afterOlderLoad = body.value();
+    const [arriveReopened, reopenedLoad] = await deferReload();
+    c.command("close", cx);
+    stored = draft("Reopened reply", 3, "a3");
+    c.command("reply_all", cx); await settle();
+    arriveReopened(response(original)); await reopenedLoad;
+    out.afterReopen = body.value();
+    const [arriveLeft, leftLoad] = await deferReload();
+    state.case = "case-2";
+    arriveLeft(response(original)); await leftLoad;
+    out.afterLeaving = body.value();
+    const from = calls.length;
+    c.command("show", cx); await settle();
+    out.otherCaseReads = reads(from);
   }
 } else if (kase === "task-stale") { // a Task's Draft never takes the pane from the row Jeremy selected
   const Today = await load("today"), Task = await load("task");

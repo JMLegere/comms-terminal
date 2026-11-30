@@ -136,6 +136,18 @@ Feature: App
       | Reply Draft      | send.draft |
       | New Thread Draft | send.draft |
 
+  @AS-17 @FR-4c @AS-UD-3 @FR-UD-2
+  Scenario Outline: Saving an edited Slack Reply Draft uses the target of the text being edited
+    Given the App opens an exact Slack Reply Draft
+    When Jeremy edits and saves it with the saved target "<state>"
+    Then the App saves against "<target>" and the edit is "<result>"
+
+    Examples:
+      | state                 | target     | result   |
+      | unchanged             | activity-1 | saved    |
+      | changed before typing | activity-2 | saved    |
+      | changed after typing  | activity-1 | kept     |
+
   @AS-APP-11 @FR-APP-6
   Scenario Outline: A reply in the App refuses missing text or recipients
     Given an App reply box with empty "<field>"
@@ -323,6 +335,12 @@ Feature: App
     Given a folded Case card whose Thread has a saved reply
     When Jeremy presses a on it
     Then the card unfolds with its reply row open on the saved words, To filled from the Thread
+
+  @AS-CONF-15 @FR-CONF-10 @FR-UD-1
+  Scenario: An open Case card refreshes its Slack Reply Draft without losing unsaved edits
+    Given an open Slack Reply Draft on a Case card
+    When a newer Reply Draft arrives while the Case reloads
+    Then a clean Composer saves against the newer Reply Draft, while unsaved edits and later openings stay intact
 
   @AS-CONF-16 @FR-CONF-10 @FR-UD-6
   Scenario: Enter on an email Task opens its Draft where it is edited
