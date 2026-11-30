@@ -68,12 +68,15 @@ export default class Case extends View {
   }
 
   load(cx) {
-    const id = shared("case");
+    const id = shared("case"), version = this.loadVersion = (this.loadVersion ?? 0) + 1;
     if (!id) { this.c = null; return cx.notify(); }
+    const current = () => this.loadVersion === version && shared("case") === id;
+    const reply = this.c?.id === id ? this.composer.reply : null, opening = this.composer.opened;
+    const sameReply = () => reply && this.composer.reply === reply && this.composer.opened === opening;
     cx.spawn(async (cx) => {
       try {
         const c = await call("case.view", { case_id: id });
-        if (shared("case") !== id) return;
+        if (!current()) return;
         const keep = this.c?.cards?.[this.sel]?.id;
         const fresh = this.c?.id !== id;
         this.c = { ...c, id };
@@ -87,7 +90,14 @@ export default class Case extends View {
         this.error = null;
         this.pickThread();
         if (shared("focus") === "detail" && shared("detail_view") === "case") this.target(cx);
+        cx.notify();
+        // Case cards have no Draft data. Read just the open card's Reply Draft and staged files.
+        if (!sameReply() || !c.cards.some((k) => k.id === reply.thread)) return;
+        const v = await call("thread.view", { thread_id: reply.key }).catch(() => null);
+        if (!v || !current() || !sameReply()) return;
+        this.composer.refresh(v.reply_draft, v.staged);
       } catch (e) {
+        if (!current()) return;
         this.error = String(e);
       }
       cx.notify();

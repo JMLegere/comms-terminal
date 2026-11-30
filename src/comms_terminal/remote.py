@@ -26,6 +26,7 @@ import subprocess
 import threading
 import time
 import uuid
+from concurrent.futures import Future
 from contextlib import suppress
 from datetime import date, datetime
 from pathlib import Path
@@ -664,12 +665,13 @@ class Remote:
         if not self.online:
             raise Offline(self.problem or "Offline · read-only")
 
-    def queue(self, name, args, kwargs, mutation):
+    def queue(self, name, args, kwargs, mutation, *, receipt: Future | None = None):
+        write = (name, args, kwargs, mutation)
         with self.lock:
             self.busy += 1
             self.idle.clear()
-            self.unconfirmed.append((name, args, kwargs, mutation))
-        self.pending.put((name, args, kwargs, mutation))
+            self.unconfirmed.append(write)
+        self.pending.put((*write, receipt))
 
     def confirm(self, last: int) -> list:
         """Drop the writes the service has applied (up to mutation `last`); the rest, in order, to replay."""
@@ -682,10 +684,12 @@ class Remote:
 
     def _send_loop(self):
         while True:
-            name, args, kwargs, mutation = self.pending.get()
+            name, args, kwargs, mutation, receipt = self.pending.get()
+            error = None
             try:
-                self.call(name, args, kwargs, mutation=mutation)
+                result = self.call(name, args, kwargs, mutation=mutation)
             except Exception as e:  # noqa: BLE001 - every failure reverts the copy to the service's state
+                error = e
                 LOG.info("write %s not applied: %s", name, e)
                 with self.lock:  # refused or lost: the next sync shows the service's state without it
                     self.unconfirmed = [w for w in self.unconfirmed if w[3] != mutation]
@@ -701,6 +705,11 @@ class Remote:
                     if not self.busy:
                         self.idle.set()
                         self.fresh.set()
+            if receipt is not None:
+                if error is None:
+                    receipt.set_result(result)
+                else:
+                    receipt.set_exception(error)
 
     def _reply_save_finished(self, name, args, kwargs, error):
         if (name not in ("inbox.save_reply_draft", "inbox.schedule_reply")
@@ -734,7 +743,7 @@ def proxy(remote: Remote, module, prefix: str):
             if name not in CALLS:
                 return value
 
-            def call(db, *args, **kwargs):
+            def call(db, *args, _receipt: Future | None = None, **kwargs):
                 inbox.admit(db, name, args, kwargs)  # refused here as the service would refuse it (ADR 0017)
                 remote.require_online()
                 kind = CALLS[name]
@@ -746,7 +755,7 @@ def proxy(remote: Remote, module, prefix: str):
                 now = inspect.signature(value).bind_partial(db, *args, **kwargs).arguments["now"]
                 with inbox.minting(f"{remote.client}:{mutation}", now), commands.source(remote.source):
                     result = value(db, *args, **kwargs)  # the service mints the same ids, raises as it would, paints
-                remote.queue(name, args, kwargs, mutation)
+                remote.queue(name, args, kwargs, mutation, receipt=_receipt)
                 return result
             return call
 

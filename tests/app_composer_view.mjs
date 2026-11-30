@@ -2,7 +2,8 @@
 // review list in place, next after an action and the keep-place rule, run in the shipped views.
 // Usage: node --experimental-vm-modules app_composer_view.mjs send:<Reply Draft|New Thread Draft>[:To|Body]
 //   | keys | typed-during-save | fields | unknown | inplace | next | today-next | keep | order
-import { answers, calls, cx, focused, keyHandlers, load, ran, settle, state, tasks, texts, toasts } from "./app_view_kit.mjs";
+import assert from "node:assert/strict";
+import { answers, calls, clipboard, cx, focused, keyHandlers, load, ran, settle, state, tasks, texts, toasts } from "./app_view_kit.mjs";
 
 const [kase, kind, empty] = (process.argv[2] ?? "").split(":");
 const out = {};
@@ -56,6 +57,32 @@ if (kase === "send") { // AS-UD-1/3: ctrl+enter saves the typed text as a revisi
   if (state.picker?.reply?.endsWith("send-picked")) view.command(`send-picked:${JSON.stringify({ value: "send" })}`, cx);
   await settle();
   Object.assign(out, { calls, toasts, saved: calls.find((x) => x.method === "command.inbox.save_draft")?.params.values ?? null });
+} else if (kase === "exact-slack-save") {
+  const original = { ...replyRow, kind: "slack", to: "#ai", reply_to_activity_id: "activity-1" };
+  const current = kind === "unchanged" ? original : { ...original, id: "draft-2", body: "New stored text", reply_to_activity_id: "activity-2" };
+  const { composer: c } = await threadComposer(original, envelope({ email: false, where: "#ai", to: [], cc: [] }));
+  if (kind === "changed before typing") c.refresh(current, []);
+  assert.equal(c.body.value(), kind === "changed before typing" ? "New stored text" : "Old text");
+  type(c.body, "Edited text");
+  if (kind === "changed after typing") c.refresh(current, []);
+  answers["command.inbox.save_reply_draft"] = (p) => {
+    if (p.expected_reply_to_activity_id !== current.reply_to_activity_id) throw new Error("Slack target changed");
+    return { ...current, revision: 2, body: p.body };
+  };
+  press("ctrl-s", c);
+  await settle();
+  out.saved = calls.filter((x) => x.method === "command.inbox.save_reply_draft").map((x) => x.params);
+  out.body = c.body.value();
+  out.unsaved = c.unsaved;
+  out.refused = c.saveError === "save";
+} else if (kase === "esc-refused") { // a refusal that returns after esc closed the reply puts the text on the clipboard
+  const row = { ...replyRow, kind: "slack", to: "#ai", reply_to_activity_id: "activity-1" };
+  const view = await threadComposer(row, envelope({ email: false, where: "#ai", to: [], cc: [] }));
+  type(view.composer.body, "Edited text");
+  answers["command.inbox.save_reply_draft"] = () => { throw new Error("The Reply Draft's Slack target changed."); };
+  view.close(cx);
+  await new Promise((r) => setTimeout(r, 0)); // the refusal comes back after esc closed the reply
+  Object.assign(out, { clipboard, toasts, open: Boolean(view.composer.reply) });
 } else if (kase === "keys") { // AS-UD-1: a Reply Draft and a New Thread Draft open in the same Composer, with the same keys
   const views = { reply: await threadComposer(), new: await draftComposer() };
   for (const [name, view] of Object.entries(views)) {
