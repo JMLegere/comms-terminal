@@ -191,6 +191,10 @@ export class Composer {
       return this.draft;
     } catch (e) {
       if (at === this.opened) { this.said = `Not saved · ${e}`; this.saveError = "save"; cx.notify(); }
+      else if (v.body.trim()) { // esc or another Draft closed this one before the refusal came back: keep the text
+        cx.write_to_clipboard(v.body);
+        toast(`${reply ? "Reply Draft" : "Draft"} not saved · ${e} Your text is on the clipboard.`, "error");
+      }
       return undefined;
     }
   }

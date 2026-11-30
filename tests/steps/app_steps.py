@@ -289,6 +289,18 @@ def exact_slack_reply_save(app, target, result):
     assert app.composer["unsaved"] == app.composer["refused"] == (result == "kept")
 
 
+@when("Jeremy edits it and presses esc, and the Service refuses the save afterwards")
+def esc_then_refused(app):
+    app.composer = composer_view("esc-refused")
+
+
+@then("the edited text is on the clipboard and an error says the Reply Draft was not saved")
+def refused_text_on_clipboard(app):
+    assert app.composer["open"] is False
+    assert app.composer["clipboard"] == ["Edited text"]
+    assert any("not saved" in t and "clipboard" in t for t in app.composer["toasts"])
+
+
 @when("Jeremy presses Ctrl Enter and chooses Send now in the Draft editor")
 def send_in_app_draft_editor(app):
     app.draft_send = composer_view(f"send:{app.draft_kind}:{getattr(app, 'empty_draft_field', '')}")

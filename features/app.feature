@@ -148,6 +148,12 @@ Feature: App
       | changed before typing | activity-2 | saved    |
       | changed after typing  | activity-1 | kept     |
 
+  @AS-17 @FR-4c @AS-UD-3 @FR-UD-2
+  Scenario: A Reply Draft refused after esc keeps its text on the clipboard
+    Given the App opens an exact Slack Reply Draft
+    When Jeremy edits it and presses esc, and the Service refuses the save afterwards
+    Then the edited text is on the clipboard and an error says the Reply Draft was not saved
+
   @AS-APP-11 @FR-APP-6
   Scenario Outline: A reply in the App refuses missing text or recipients
     Given an App reply box with empty "<field>"
