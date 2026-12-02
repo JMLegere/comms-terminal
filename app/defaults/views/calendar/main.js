@@ -281,12 +281,12 @@ export default class Calendar extends View {
           .cursor_pointer().hover((x) => x.bg(t.hover)).on_click(() => toast(c.join_url, "information", 15)).child("Join (o)")))
         .child(div().mt(2).text_size(12).text_color(t.muted).child("Enter or double-click opens it"));
     };
-    const todoRow = (c, n) => h_flex().id(`td-${n}`).gap(8).px(8).py(4).rounded(4).cursor_pointer()
+    const todoRow = (c, n) => h_flex().id(`td-${n}`).gap(8).px(8).py(4).rounded(4).items_start().cursor_pointer()
       .when(this.item === n, (e) => e.bg(t.selected)).hover((x) => x.bg(t.hover))
       .on_click((ev) => select(sel.date, n, ev))
       .child(div().w(44).flex_none().text_size(12).text_color(t.muted).child(c.time ? clock(c.time) : ""))
-      .child(icon(c.kind, 14, label(c)))
-      .child(div().flex_1().min_w(0).truncate().child(c.title));
+      .child(div().pt(2).child(icon(c.kind, 14, label(c))))
+      .child(div().flex_1().min_w(0).text_color(t.strong ?? t.foreground).child(c.title)); // wraps: the pane shows the whole item
     const meetings = sel.chips.length, todos = (sel.todos ?? []).length;
     const pane = v_flex().id("daypane").w(360).flex_none().h_full().min_h(0).overflow_y_scroll().border_l(1).border_color(t.border)
       .px(12).py(14).gap(6).bg(t.background).text_size(13)
