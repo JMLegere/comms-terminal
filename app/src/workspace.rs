@@ -46,6 +46,7 @@ const DEFAULTS: &[(&str, &str, bool)] = &[
     ("icons/win-close.svg", include_str!("../defaults/icons/win-close.svg"), true), // herdr-app mods/tabs (Apache-2.0)
     ("views/threads/main.js", include_str!("../defaults/views/threads/main.js"), true),
     ("views/thread/main.js", include_str!("../defaults/views/thread/main.js"), true),
+    ("views/thread/context.js", include_str!("../defaults/views/context.js"), true), // the one Context box, beside each view that imports it
     ("views/thread/composer.js", include_str!("../defaults/views/composer.js"), true), // the one Composer, beside each view that imports it
     ("views/status/main.js", include_str!("../defaults/views/status/main.js"), true),
     ("icons/building-2.svg", include_str!("../defaults/icons/building-2.svg"), true),
@@ -59,6 +60,7 @@ const DEFAULTS: &[(&str, &str, bool)] = &[
     ("views/calendar/main.js", include_str!("../defaults/views/calendar/main.js"), true),
     ("views/agenda/main.js", include_str!("../defaults/views/agenda/main.js"), true),
     ("views/case/main.js", include_str!("../defaults/views/case/main.js"), true),
+    ("views/case/context.js", include_str!("../defaults/views/context.js"), true), // the one Context box, beside each view that imports it
     ("views/case/composer.js", include_str!("../defaults/views/composer.js"), true), // the one Composer, beside each view that imports it
     ("views/cases/main.js", include_str!("../defaults/views/cases/main.js"), true),
     ("views/channels/main.js", include_str!("../defaults/views/channels/main.js"), true),
@@ -70,10 +72,12 @@ const DEFAULTS: &[(&str, &str, bool)] = &[
     ("views/drafts/main.js", include_str!("../defaults/views/drafts/main.js"), true),
     ("views/event/main.js", include_str!("../defaults/views/event/main.js"), true),
     ("views/organization/main.js", include_str!("../defaults/views/organization/main.js"), true),
+    ("views/organization/context.js", include_str!("../defaults/views/context.js"), true), // the one Context box, beside each view that imports it
     ("views/organizations/main.js", include_str!("../defaults/views/organizations/main.js"), true),
     ("views/overlay/main.js", include_str!("../defaults/views/overlay/main.js"), true),
     ("views/people/main.js", include_str!("../defaults/views/people/main.js"), true),
     ("views/person/main.js", include_str!("../defaults/views/person/main.js"), true),
+    ("views/person/context.js", include_str!("../defaults/views/context.js"), true), // the one Context box, beside each view that imports it
     ("views/pipeline/main.js", include_str!("../defaults/views/pipeline/main.js"), true),
     ("views/sequence/main.js", include_str!("../defaults/views/sequence/main.js"), true),
     ("views/sequences/main.js", include_str!("../defaults/views/sequences/main.js"), true),

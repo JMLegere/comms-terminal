@@ -95,7 +95,9 @@ def test_work_log_is_plain_read_only_text_in_both_console_routes(tmp_path, monke
         text = app.main.query_one(".sidetext").render().plain
         assert "History" in text and "Read-only: tell an agent to change a Promise" in text
         if work_log and work_log.strip():
-            assert f"Work log\n{work_log}\n\nHistory" in text
+            # The status first, then the dated entries newest first, each read as literal text.
+            newest = "\n".join(f"Oct 19  Prepared review item {i}" for i in reversed(range(35)))
+            assert f"Work log\nReady to send [READY] [b]literally[/b] [unfinished :warning:\n\n{newest}\n\nHistory" in text
             assert app.main.query_one(".sidescroll").max_scroll_y > 0
         else:
             assert "Work log" not in text

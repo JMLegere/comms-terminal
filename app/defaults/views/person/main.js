@@ -6,6 +6,7 @@
 import { View, div } from "gpui-kit";
 import { v_flex, h_flex } from "gpui-base";
 import { call, nextEvent, nextCommand, theme, shared, setShared, run, toast, open, focusMain } from "comms";
+import { contextBox } from "./context.js";
 
 const KIND_ICON = { email: "\u{f01f0}", slack_user: "\u{f04b1}", phone: "\u{f011c}" };
 const SOURCES = ["attio", "tana", "linear"];
@@ -354,7 +355,6 @@ export default class Person extends View {
         .children(segLines(t, pg.rest, "r", pg.orgs ?? {}, nav)))
       .child(v_flex().id("person-context").w(320).flex_none().h_full().overflow_y_scroll().px(16).py(14).gap(8).border_l(1)
         .border_color(t.border).text_size(12.5)
-        .children((this.context ?? []).map((s) => v_flex().p(8).gap(2).rounded(6).border(1).border_color(t.border)
-          .child(div().text_color(t.muted).child(s.title)).children(segLines(t, s.lines, `c${s.title}`))))));
+        .children([contextBox("person-ctx", [...(this.context ?? [])].sort((a, b) => SOURCES.indexOf(a.source) - SOURCES.indexOf(b.source)).map((s) => ({ source: s.source, title: s.name, failed: s.failed, body: segLines(t, s.lines, `c${s.source}`) })), t, (this.ctxTab ??= {}))].filter(Boolean))));
   }
 }

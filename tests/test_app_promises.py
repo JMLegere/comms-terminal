@@ -333,8 +333,9 @@ def test_work_log_reaches_both_app_routes_as_plain_text(promise_copy):
     heading = next((i for i, line in enumerate(projected) if line and line[0][0] == "Work log"), None)
     assert heading is not None, "today.side must include the Work log"
     assert projected[heading + 1:heading + 5] == [
-        [[status, None, False, None]], [["History", None, False, None]], [], [[entry, None, False, None]],
-    ]
+        [[status, None, False, None]], [["History", None, False, None]], [],
+        [["Nov 23  ", "#928374", False, None], [entry.removeprefix("2026-11-23: "), None, False, None]],
+    ]  # the dated entry as a timeline line: its day, then its literal text
 
     rendered = run_view("app_promises_view.mjs", "context", json.dumps(projected))
     today = rendered["context"]["detail"]
@@ -344,8 +345,8 @@ def test_work_log_reaches_both_app_routes_as_plain_text(promise_copy):
     for view in (today, standalone):
         lines = view["lines"]
         start = lines.index("Work log")
-        assert lines[start + 1:start + 4] == [status, "History", entry]
-    assert today["lines"].index(entry) < today["lines"].index("Pilot checklist")
+        assert lines[start + 1:start + 5] == [status, "History", "Nov 23  ", entry.removeprefix("2026-11-23: ")]
+    assert today["lines"].index(entry.removeprefix("2026-11-23: ")) < today["lines"].index("Pilot checklist")
     assert "Work log" not in rendered["context"]["next"]["lines"]
 
 

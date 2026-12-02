@@ -173,6 +173,9 @@ export default class Drafts extends View {
     const selected = shared("draft");
     const focusHere = (shared("focus") ?? "list") === "list";
     const rows = this.rows;
+    // Column names over the rows, as the Console's tables (ADR 0014); widths match the row cells below.
+    const head = (cols) => div().px(4).pt(4).child(h_flex().h(22).px(8).gap(8).items_center().border_l(3).border_color(t.background)
+      .text_size(11).text_color(t.dim).children(cols.map(([label, w]) => (w ? div().w(w).flex_none() : div().flex_1().min_w(0)).child(label))));
     const row = (r) => {
       const [word, tone] = status(r, shared("draft_unsaved") === r.id);
       const title = (r.subject || r.body || "New draft").replace(/\r?\n/g, " ");
@@ -187,7 +190,7 @@ export default class Drafts extends View {
         .child(h_flex().flex_1().min_w(0).gap(0)
           .when(Boolean(r.thread_id), (el) => el.child(div().flex_none().text_color(t.blue).child("Reply Draft · ")))
           .child(div().flex_1().min_w(0).truncate().text_color(t.foreground).child(title)))
-        .child(div().w(56).flex_none().text_color(t[tone]).child(word));
+        .child(div().w(56).flex_none().text_color(t[tone]).child(word === "saved" ? "" : word)); // the normal state says nothing
     };
     return v_flex().size_full().min_h(0).bg(t.background).text_size(13)
       .child(h_flex().h(30).flex_none().px(12).gap(8).items_center().border_b(1).border_color(t.border).text_size(12)
@@ -195,6 +198,7 @@ export default class Drafts extends View {
         .child(div().font_medium().text_color(t.foreground).child(`drafts · ${rows.length}`)))
       .when(Boolean(this.error), (el) => el.child(div().p(12).text_size(12).text_color(t.danger).child(this.error ?? "")))
       .when(!this.error && !rows.length, (el) => el.child(div().p(16).text_color(t.muted).child("No drafts · n new")))
+      .when(rows.length, (el) => el.child(head([["", 16], ["To", 140], ["Subject", null], ["Status", 56]])))
       .child(div().flex_1().min_h(0).px(4).py(4).child(
         v_virtual_list("drafts", rows.length, 26, (i) => rows[i].id, (range) => rows.slice(range.start, range.end).map(row))
           .size_full().track_scroll(this.scroll)

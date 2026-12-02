@@ -3876,6 +3876,24 @@ def person_view(db, person_id: int, every: dict | None = None) -> dict:
                 "organizations": person_organizations(db, person_id), "threads": threads, "cases": cases}
 
 
+def person_timeline(db, person_id, thread_ids) -> list[dict]:
+    """A Person's Threads (Meeting Threads among them) and the Promises owed to them, newest first: each with `at`
+    (a Thread's last Activity; a Promise's close, else its due time), `kind` (thread, meeting, promise) and its own
+    fields."""
+    with _read_snapshot(db):
+        marks = ",".join("?" * len(thread_ids)) or "NULL"
+        rows = [{"kind": "meeting" if r["chkind"] == "meeting" else "thread", "id": r["id"], "title": r["title"],
+                 "status_detail": r["status_detail"], "at": r["at"]} for r in db.execute(
+            "SELECT t.id, t.title, t.status_detail, ch.kind AS chkind, coalesce(max(a.occurred_at), t.created_at) AS at"
+            " FROM threads t JOIN channels ch ON ch.id = t.channel_id LEFT JOIN activities a ON a.thread_id = t.id"
+            f" WHERE t.id IN ({marks}) GROUP BY t.id", list(thread_ids))]
+        rows += [{"kind": "promise", "id": r["id"], "title": r["what"], "state": r["state"], "due_at": r["due_at"],
+                  "at": r["closed_at"] or r["due_at"]} for r in db.execute(
+            "SELECT p.id, p.what, p.state, p.due_at, p.closed_at FROM promises p"
+            " JOIN promise_people pp ON pp.promise_id = p.id WHERE pp.person_id = ?", (person_id,))]
+    return sorted(rows, key=lambda r: r["at"] or "", reverse=True)
+
+
 def cases(db) -> list[dict]:
     return [dict(r) for r in db.execute(
         "SELECT c.id, c.title, count(t.id) AS threads FROM cases c LEFT JOIN threads t"

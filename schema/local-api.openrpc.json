@@ -4130,7 +4130,7 @@
   },
   {
    "name": "person.page",
-   "summary": "One Person: Identities, Threads, Organizations and Enrollments; and as the Console's PersonPage draws it, the `head` and the `rest` (Sequence section, Organizations, Threads, Cases) as segment lines, the `orgs` ids for its links, and the `emails` and `domains` for its Context sections.",
+   "summary": "One Person: Identities, Threads, Organizations and Enrollments; and as the Console's PersonPage draws it, the `head` and the `rest` (tui.person_rest: Organizations, Sections, Cases, then the timeline) as segment lines, the `orgs` ids for its links, and the `emails` and `domains` for its Context sections.",
    "params": [
     {
      "name": "person_id",

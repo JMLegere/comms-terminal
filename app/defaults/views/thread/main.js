@@ -10,6 +10,7 @@ import { v_flex, h_flex } from "gpui-base";
 import { MessageBody } from "gpui-component";
 import { call, nextEvent, nextCommand, theme, shared, setShared, mark, open, reveal, run, focusMain, toast } from "comms";
 import { Composer } from "./composer.js";
+import { contextBox } from "./context.js";
 
 /** A chip whose link is the Service's own copy (`/f/<sha>`), as opposed to one pending, failed, or never copied. */
 const stored = (a) => Boolean(a.sha && a.url?.includes(`/f/${a.sha}`)) && a.state !== "pending" && a.state !== "failed";
@@ -633,7 +634,7 @@ export default class Thread extends View {
   content(m, t) {
     if (m.deleted) return div().italic().text_color(t.dim).child(`${I.deleted} message deleted`);
     const b = this.bodies[m.id];
-    const text = (value, color = t.foreground) => div().text_size(13.5).line_height(1.5).text_color(color).child(value);
+    const text = (value, color = t.foreground) => div().text_size(13.5).line_height(1.6).text_color(color).child(value);
     const shown = m.shown ?? m.content ?? "";
     const hasHtml = m.raw && b?.html;
     const trim = hasHtml ? b.compact : m.trimmed;
@@ -701,7 +702,7 @@ export default class Thread extends View {
     const row = (key, g, content, m) => h_flex().id(key).gap(10).items_start().border_l(3).pl(2)
       .border_color(m && m === focused ? t.accent : t.background).child(g ?? div().w(36).flex_none()).child(content);
     const collapsed = (m) => row(`c-${m.id}`, gutter(m.who, true),
-      div().id(`cl-${m.id}`).flex_1().min_w(0).truncate().cursor_pointer().text_color("#a89984").on_click((_e, cx) => toggle(m, cx))
+      div().id(`cl-${m.id}`).flex_1().min_w(0).truncate().cursor_pointer().text_size(12.5).text_color("#a89984").on_click((_e, cx) => toggle(m, cx))
         .child(`${when(m.at).padEnd(5)} ${m.deleted ? "message deleted" : (m.shown ?? m.content ?? "").replace(/\s+/g, " ").trim()}`), m);
     const name = (a) => (a.toLowerCase() === me ? "me" : a);
     const short = (as) => as.slice(0, 2).map(name).join(", ") + (as.length > 2 ? ` +${as.length - 2}` : "");
@@ -719,8 +720,8 @@ export default class Thread extends View {
       const files = (m.attachments ?? []).filter((a) => !a.inline);
       return row(`m-${m.id}`, gutter(m.who, false), v_flex().flex_1().min_w(0).max_w(830).px(16).py(10).gap(6).bg(t.raised ?? t.selected)
         .child(h_flex().id(`mh-${m.id}`).gap_x(8).flex_wrap().cursor_pointer().on_click((_e, cx) => toggle(m, cx))
-          .child(div().font_semibold().text_color(t.foreground).child(m.who ?? ""))
-          .child(div().text_size(12).text_color(t.dim).child(meta)))
+          .child(div().text_size(13.5).font_bold().text_color(t.strong ?? t.foreground).child(m.who ?? ""))
+          .child(div().text_size(11.5).text_color(t.dim).child(meta)))
         .when(Boolean(r), (el) => el.child(div().id(`to-${m.id}`).text_size(12).text_color(t.dim).cursor_pointer()
           .on_click((_e, cx) => { st.to.has(m.native_id) ? st.to.delete(m.native_id) : st.to.add(m.native_id); cx.notify(); }).child(r ?? "")))
         .child(this.content(m, t))
@@ -763,8 +764,9 @@ export default class Thread extends View {
     const plat = PLATFORM[v.channel?.platform];
     // The path: while a message has the focus, the Thread header carries a thin bar as its ancestor.
     return v_flex().px(20).pt(14).pb(8).gap(2).border_l(shared("focus") === "detail" ? 1 : 0).border_color(t.accent)
-      .child(div().w_full().text_size(16).font_semibold().text_color(t.blue ?? t.accent).child(th.title ?? ""))
-      .child(h_flex().gap(8).items_center()
+      // Three steps of the one mono face (design pass 2026-12-02): the title, then senders, then bodies and facts.
+      .child(div().w_full().text_size(17).font_bold().line_height(1.3).text_color(t.blue ?? t.accent).child(th.title ?? ""))
+      .child(h_flex().gap(8).items_center().text_size(12)
         .child(div().text_color(t[g[1]] ?? t.dim).child(`${g[0]} ${g[2]}`))
         .when(th.status === "SNOOZED" && Boolean(end), (el) => el.child(div().text_color(t.dim).child(`· ${left(end)}`))))
       .when(Boolean(v.link && plat), (el) => el.child(div().id("open-link").text_size(12).text_color(t.dim).cursor_pointer()
@@ -785,7 +787,7 @@ export default class Thread extends View {
     const link = (id, text, go) => {
       const n = links.length;
       links.push({ text, go });
-      return div().id(id).truncate().underline().cursor_pointer().on_click(go)
+      return div().id(id).truncate().cursor_pointer().hover((x) => x.underline()).on_click(go)
         .when(inProps && n === (this.pi ?? 0), (e) => e.bg(t.selected).border_l(3).border_color(t.accent).pl(4)).child(text);
     };
     const push = (entry) => () => { setShared("push", entry); run("nav.push"); };
@@ -833,18 +835,17 @@ export default class Thread extends View {
       if (sec.threads.length > 6) col.child(link(`more-${sec.id}`, `${sec.threads.length - 6} more…`,
         push(sec.kind === "person" ? { page: "person", person: sec.id } : { page: "organization", organization: { domain: sec.id } })).text_color(t.dim));
     }
-    for (const [source, title] of [["attio", "Attio"], ["tana", "Tana"], ["linear", "Linear"]]) {
+    const sources = [["attio", "Attio"], ["tana", "Tana"], ["linear", "Linear"]].flatMap(([source, title]) => {
       const c = this.ctx?.[source];
-      if (!c || (!c.loading && !c.answer && !c.error)) continue; // not connected: hidden, as the Console
-      col.child(v_flex().mt(12).p(8).gap(2).rounded(4).border(1).border_color(t.border)
-        .child(div().text_size(11.5).text_color(t.dim).child(title.toLowerCase()))
-        .children(contextLines(source, c, title).map((l, n) => div().id(`${source}-${n}`)
-          .text_color(l.error ? t.danger : l.dim ? t.dim : t.foreground).when(Boolean(l.bold), (e) => e.font_semibold())
-          .when(Boolean(l.head), (e) => e.pt(4).text_size(11).font_semibold().text_color("#7c6f64"))
-          .when(Boolean(l.indent), (e) => e.pl(12))
-          .when(Boolean(l.url), (e) => e.underline().cursor_pointer().on_click(() => open(l.url))).child(l.text))));
-    }
-    return col;
+      if (!c || (!c.loading && !c.answer && !c.error)) return []; // not connected: hidden, as the Console
+      return [{ source, title, failed: Boolean(c.error), body: contextLines(source, c, title).map((l, n) => div().id(`${source}-${n}`)
+        .text_color(l.dim ? t.dim : t.foreground).when(Boolean(l.bold), (e) => e.font_semibold())
+        .when(Boolean(l.head), (e) => e.pt(4).text_size(11).font_semibold().text_color("#7c6f64"))
+        .when(Boolean(l.indent), (e) => e.pl(12))
+        .when(Boolean(l.url), (e) => e.cursor_pointer().hover((x) => x.underline()).on_click(() => open(l.url))).child(l.text)) }];
+    });
+    const box = contextBox("context", sources, t, (this.ctxTab ??= {}));
+    return box ? col.child(box) : col;
   }
 
   replyBox(t) {

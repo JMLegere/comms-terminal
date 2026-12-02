@@ -7,6 +7,7 @@
 import { View, div } from "gpui-kit";
 import { v_flex, h_flex } from "gpui-base";
 import { call, nextEvent, nextCommand, theme, shared, setShared, run, toast, open, focusMain } from "comms";
+import { contextBox } from "./context.js";
 
 const GLYPH = {
   CREATED: ["\u{f0674}", "status_needs_first", "Needs first response"], NEW_REPLY: ["\u{f173e}", "status_needs_next", "Needs next response"],
@@ -240,7 +241,6 @@ export default class Organization extends View {
       .child(v_flex().id("org-side").w(320).flex_none().h_full().overflow_y_scroll().px(16).py(12).gap(2).border_l(1)
         .border_color(t.border).text_size(12.5)
         .children(segLines(t, pg.side, "o", {}, nav))
-        .children(this.context.map((s) => v_flex().mt(12).p(8).gap(2).rounded(6).border(1).border_color(t.border)
-          .child(div().text_color(t.muted).child(s.title)).children(segLines(t, s.lines, `c${s.title}`))))));
+        .children([contextBox("org-ctx", [...this.context].sort((a, b) => SOURCES.indexOf(a.source) - SOURCES.indexOf(b.source)).map((s) => ({ source: s.source, title: s.name, failed: s.failed, body: segLines(t, s.lines, `c${s.source}`) })), t, (this.ctxTab ??= {}))].filter(Boolean))));
   }
 }

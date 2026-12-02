@@ -813,20 +813,13 @@ def _merge_preview(core, db, keep, drop):
 @query("person.page", person_id="string")
 def _person(core, db, person_id):
     """One Person: Identities, Threads, Organizations and Enrollments; and as the Console's PersonPage draws it, the
-    `head` and the `rest` (Sequence section, Organizations, Threads, Cases) as segment lines, the `orgs` ids for its
+    `head` and the `rest` (tui.person_rest: Organizations, Sections, Cases, then the timeline) as segment lines, the `orgs` ids for its
     links, and the `emails` and `domains` for its Context sections."""
-    from .tui import ICON, escape, glyph, pipeline_section, sequence_section
+    from .tui import ICON, escape, person_rest
     p = inbox.person_view(db, person_id)
-    threads = "\n".join(f"[@click=app.open_thread({t.id!r})]{glyph(t.status_detail)} [underline]{escape(t.title)}[/][/]"
-                        for t in p["threads"]) or "—"
-    orgs = ", ".join(f"[@click=app.open_org('{o}')][underline]{escape(o)}[/][/]" for o in p["organizations"]) or "—"
     on = inbox.modules_on(db)  # an off Module's sections are not drawn (ADR 0017)
-    section = sequence_section(db, person_id)
     current = pipeline.current(db, person_id=person_id) if "pipelines" in on else {}  # Fundraising, Talent (ADR 0016)
-    cases = f"\n\n[#928374]{ICON['cases']} cases[/]\n{escape(', '.join(p['cases']) or '—')}" if "cases" in on else ""
-    rest = ((f"\n{pipeline_section(db, person_id, person=True)}\n" if current else "")
-            + (f"\n{section}\n" if section else "") + f"\n[#928374]{ICON['organizations']} organizations[/]\n{orgs}\n\n"
-            f"[#928374]{ICON['threads']} threads[/]\n{threads}" + cases)
+    rest = person_rest(db, p, on)
     return {"person": p, "organizations": inbox.person_organizations(db, person_id),
             "enrollments": sequences.enrollments(db, person_id) if "sequences" in on else [],
             "head": segments(f"[b #45707a]{ICON['person']} {escape(p['name'])}[/]\n\n[#928374]{ICON['identity']} identities[/]"),
@@ -1345,7 +1338,8 @@ class Core:
         if r["answer"] is None and r["error"] is None:
             return None
         title, icon, markup = CONTEXT_SOURCES[source]
-        return {"title": f"{ICON[icon]} {title.lower()}", "lines": segments(markup(r["answer"], r["error"], width=40))}
+        return {"title": f"{ICON[icon]} {title.lower()}", "source": source, "name": title, "failed": r["error"] is not None,
+                "lines": segments(markup(r["answer"], r["error"], width=40))}
 
     def upload(self, owner_kind, owner_id, path):
         """Stage a file from this machine's disk on a Draft or Thread, through the Service's upload page (FR-A9)."""
