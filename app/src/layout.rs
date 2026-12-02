@@ -137,6 +137,9 @@ mod tests {
         let agenda = node.find("agenda").unwrap(); // the Today Calendar pane, on Today only, wide windows only (FR-CAL-10)
         assert_eq!((agenda.view_on(Some("today"), Some("task")), agenda.view_on(Some("calendar"), None)), (Some("agenda"), Some("")));
         assert_eq!(agenda.min_width, Some(1400.));
+        for page in ["threads", "drafts", "people", "calendar", "promises"] { // the Threads views too (a missed page fell back to it)
+            assert_eq!(agenda.view_on(Some(page), None), Some(""), "{page}");
+        }
         for page in ["calendar", "drafts", "draft", "cases", "case", "people", "person", "organization", "pipeline", "sequence", "event", "status"] {
             assert!(views.contains(&page.to_owned()), "{page}");
         }

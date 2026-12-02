@@ -163,6 +163,7 @@ const PREVIOUS: &[(&str, u64)] = &[
     ("keys.json", 0x1e771a7e00a5e4d9),
     ("themes/gruvbox-material-light.json", 0x0b1a1dd9a1e3cf59),
     ("layouts/main.json", 0x73da621df72cb2a5),
+    ("layouts/main.json", 0xbaf5ce27511ca3c5),
 ];
 
 fn fnv(bytes: &[u8]) -> u64 {
