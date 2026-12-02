@@ -46,8 +46,10 @@ export function segLines(t, lines, key = "s", orgs = {}, followThread = null) {
     else if (link.startsWith("thread:") && followThread) followThread(link.slice(7));
     else if (ev?.modifiers?.control || ev?.modifiers?.platform) open(link);
   };
-  return (lines ?? []).map((segs, r) => (segs.length ? h_flex().w_full().gap(0).flex_wrap()
+  return (lines ?? []).map((segs, r) => (segs.length ? h_flex().w_full().gap(0).flex_wrap().items_start()
     .children(segs.map(([text, hex, bold, link], i) => div().min_w(0).text_color(link ? t.blue : color(hex)).when(Boolean(bold), (d) => d.font_semibold())
+      // The last segment wraps beside the ones before it (a Work log entry beside its day) instead of under them.
+      .when(i > 0 && i === segs.length - 1, (d) => d.flex_1())
       .when(Boolean(link), (d) => d.id(`${key}-${r}-${i}`).cursor_pointer().on_click((ev) => follow(link, ev))).child(text)))
     : div().h(10)));
 }

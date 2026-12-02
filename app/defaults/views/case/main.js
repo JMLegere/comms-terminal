@@ -9,6 +9,7 @@ import { View, div } from "gpui-kit";
 import { v_flex, h_flex, TextareaState, Textarea } from "gpui-base";
 import { call, nextEvent, nextCommand, theme, shared, setShared, run, toast, focusMain, open } from "comms";
 import { Composer } from "./composer.js";
+import { contextBox } from "./context.js";
 
 const SOURCES = ["attio", "tana", "linear"];
 const DAYS = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
@@ -243,10 +244,10 @@ export default class Case extends View {
         const full = j === msgs.length - 1 || shownSet.has(m.id);
         return v_flex().id(`m-${i}-${j}`).gap(2).py(2).cursor_pointer()
           .on_click((_e, cx) => { const s = (this.opened[k.id] ??= new Set()); s.has(m.id) ? s.delete(m.id) : s.add(m.id); cx.notify(); })
-          .child(h_flex().gap(6).child(div().font_semibold().text_color(t.strong ?? t.foreground).child(m.who ?? ""))
-            .child(div().text_color(t.muted).child(m.at ? stamp(m.at) : ""))
+          .child(h_flex().gap(6).items_center().child(div().font_bold().text_color(t.strong ?? t.foreground).child(m.who ?? ""))
+            .child(div().text_size(11.5).text_color(t.muted).child(m.at ? stamp(m.at) : ""))
             .when(!full, (e) => e.child(div().flex_1().min_w(0).truncate().text_color(t.muted).child((m.shown ?? "").split("\n")[0]))))
-          .when(full, (e) => e.child(div().text_color(m.deleted ? t.muted : t.foreground).child(m.deleted ? "message deleted" : m.shown ?? ""))
+          .when(full, (e) => e.child(div().line_height(1.6).text_color(m.deleted ? t.muted : t.foreground).child(m.deleted ? "message deleted" : m.shown ?? ""))
             .when(Boolean(m.trimmed), (e2) => e2.child(div().text_color(t.muted).child("•••"))));
       });
       const replyRow = !open ? null : r ? v_flex().id(`reply-${i}`).mt(6).p(8).rounded(6).border(1).border_color(t.accent)
@@ -274,7 +275,6 @@ export default class Case extends View {
         .children(c.timeline.map((x) => (x.line ? v_flex().children(segs(x.line)) : cardEl(c.cards[x.card], x.card)))))
       .child(v_flex().id("case-props").w(300).flex_none().h_full().overflow_y_scroll().px(16).py(14).gap(2).border_l(1)
         .border_color(t.border).text_size(12.5).children(segs(c.props))
-        .children(this.context.map((s) => v_flex().mt(12).p(8).gap(2).rounded(6).border(1).border_color(t.border)
-          .child(div().text_color(t.muted).child(s.title)).children(segs(s.lines))))));
+        .children([contextBox("case-ctx", [...this.context].sort((a, b) => SOURCES.indexOf(a.source) - SOURCES.indexOf(b.source)).map((s) => ({ source: s.source, title: s.name, failed: s.failed, body: segs(s.lines) })), t, (this.ctxTab ??= {}))].filter(Boolean))));
   }
 }

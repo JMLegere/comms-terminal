@@ -93,6 +93,9 @@ export default class Cases extends View {
     const selected = shared("case");
     const focusHere = (shared("focus") ?? "list") === "list";
     const rows = this.rows;
+    // Column names over the rows, as the Console's tables (ADR 0014); widths match the row cells below.
+    const head = (cols) => div().px(4).pt(4).child(h_flex().h(22).px(8).gap(8).items_center().border_l(3).border_color(t.background)
+      .text_size(11).text_color(t.dim).children(cols.map(([label, w]) => (w ? div().w(w).flex_none() : div().flex_1().min_w(0)).child(label))));
     const view = this.view ?? "Todo";
     // The path (Logseq bullet threading): full bar and highlight on the focused row, a thin bar while the focus is
     // further in (the Case).
@@ -101,7 +104,7 @@ export default class Cases extends View {
       .when(r.id === selected && focusHere, (el) => el.bg(t.selected))
       .when(r.id === selected && !focusHere, (el) => el.border_l(1))
       .child(div().w(16).flex_none().text_color(t.foreground).child("\u{f0814}"))
-      .child(div().flex_none().max_w(260).truncate().font_semibold().text_color(t.strong ?? t.foreground).child(r.title ?? ""))
+      .child(div().w(260).flex_none().truncate().font_semibold().text_color(t.strong ?? t.foreground).child(r.title ?? ""))
       .child(div().flex_1().min_w(0).truncate().text_color(t.muted).child(caseCounts(r.counts)));
     return v_flex().size_full().min_h(0).bg(t.background).text_size(13)
       .child(h_flex().h(30).flex_none().px(12).gap(8).items_center().border_b(1).border_color(t.border).text_size(12)
@@ -109,6 +112,7 @@ export default class Cases extends View {
         .child(div().font_medium().text_color(t.foreground).child(`cases · ${view.toLowerCase()}`)))
       .when(Boolean(this.error), (el) => el.child(div().p(12).text_size(12).text_color(t.danger).child(this.error ?? "")))
       .when(!this.error && !rows.length, (el) => el.child(div().p(16).text_color(t.muted).child(EMPTY[view] ?? "")))
+      .when(rows.length, (el) => el.child(head([["", 16], ["Title", 260], ["Threads", null]])))
       .child(div().flex_1().min_h(0).px(4).py(4).child(
         v_virtual_list("cases", rows.length, 26, (i) => rows[i].id, (range) => rows.slice(range.start, range.end).map(row))
           .size_full().track_scroll(this.scroll).on_item_click((key, cx) => {

@@ -4230,6 +4230,35 @@ class PipelinePage(Page):
                        f"{self.m['name'].lower()}`\n", f"the {self.m['name']} Pipeline")
 
 
+def person_rest(db, p: dict, modules) -> str:
+    """A Person page under its Identities, for the Console and the App (core person.page): Organizations, any
+    Pipeline and Sequence section, then one timeline of their Threads, Meetings and Promises, newest first (design
+    pass 2026-12-02: header, then a timeline). An empty part says so once, in words."""
+    grey = "#928374"
+    orgs = ", ".join(f"[@click=app.open_org('{o}')][underline]{escape(o)}[/][/]" for o in p["organizations"])
+    out = [f"\n[{grey}]{ICON['organizations']} organizations[/]", orgs or f"[{grey}]none yet[/]"]
+    if "pipelines" in modules and pipeline.current(db, person_id=p["id"]):  # Fundraising and Talent (ADR 0016)
+        out += ["", pipeline_section(db, p["id"], person=True)]
+    if section := sequence_section(db, p["id"]):
+        out += ["", section]
+    if "cases" in modules:
+        out += ["", f"[{grey}]{ICON['cases']} cases[/]", escape(", ".join(p["cases"])) or f"[{grey}]none yet[/]"]
+    out += ["", f"[{grey}]{ICON['threads']} timeline[/]"]
+    items = inbox.person_timeline(db, p["id"], [t.id for t in p["threads"]])
+    for it in items:
+        day = datetime.fromisoformat(it["at"]).astimezone(sequences.LOCAL).strftime("%b %d") if it["at"] else ""
+        if it["kind"] == "promise":
+            state = {"FULFILLED": "kept", "CANCELLED": "cancelled", "TENTATIVE": "tentative"}.get(it["state"], "owed")
+            what = f"[{PALETTE['yellow']}]{ICON['promise']}[/] {escape(it['title'])} [{grey}]· {state}[/]"
+        else:
+            mark = f"[{grey}]{ICON['meeting']}[/]" if it["kind"] == "meeting" else glyph(it["status_detail"])
+            what = f"[@click=app.open_thread({it['id']!r})]{mark} [underline]{escape(it['title'])}[/][/]"
+        out.append(f"[{grey}]{day:<7}[/]{what}")
+    if not items:
+        out.append(f"[{grey}]Nothing yet: Threads, Meetings and Promises with them show here.[/]")
+    return "\n".join(out)
+
+
 class PersonPage(Page):
     RAIL = "people"
     BINDINGS = [Binding("escape", "back", "back"), Binding("j", "down", "move", key_display="j/k"),
@@ -4267,19 +4296,7 @@ class PersonPage(Page):
             kind = ICON[IDENTITY_ICON[i["kind"]]]
             table.add_row(f"[#654735]{kind}[/]", escape(i["value"]),
                           f"[#c14a4a]{ICON['blocked']} blocked[/]" if i["blocked"] else "")
-        threads = "\n".join(f"[@click=app.open_thread({t.id!r})]{glyph(t.status_detail)} [underline]{escape(t.title)}[/][/]"
-                            for t in p["threads"]) or "—"
-        orgs = ", ".join(f"[@click=app.open_org('{o}')][underline]{escape(o)}[/][/]" for o in p["organizations"]) or "—"
-        section = sequence_section(self.app.db, self.person_id)
-        held = pipeline_section(self.app.db, self.person_id, person=True) if pipeline.current(
-            self.app.db, person_id=self.person_id) else ""  # Fundraising and Talent (ADR 0016)
-        cases = (f"\n\n[#928374]{ICON['cases']} cases[/]\n{escape(', '.join(p['cases']) or '—')}"
-                 if "cases" in self.app.modules else "")
-        self.query_one("#prest").update(
-            (f"\n{held}\n" if held else "") +
-            (f"\n{section}\n" if section else "") +
-            f"\n[#928374]{ICON['organizations']} organizations[/]\n{orgs}\n\n"
-            f"[#928374]{ICON['threads']} threads[/]\n{threads}" + cases)
+        self.query_one("#prest").update(person_rest(self.app.db, p, self.app.modules))
         load_context(self, [i["value"] for i in p["identities"] if i["kind"] == "email"],
                                          p["organizations"])
 
@@ -6277,11 +6294,13 @@ def promise_markup(p: dict, *, console: bool = False) -> str | Text | Content:
     name, color, icon = PROMISE_STATUS[promises.status(p)]
     hue = PALETTE.get(color, grey)
     due = datetime.fromisoformat(p["due_at"]).astimezone(sequences.LOCAL).strftime("%a %d %b %H:%M")
-    lines = [f"[b]{escape(p['what'])}[/]",
-             f"[{hue}]{ICON[icon]} {name}[/]  [{grey}]due {due}{' (inferred)' if p['due_inferred'] else ''}[/]",
-             "",
-             f"[{grey}]Owed to[/]  [b]{escape(', '.join(x['display_name'] for x in p['people']))}[/]",
-             f"[{grey}]Work[/]  {minutes_text(p['work_minutes'])}   [{grey}]Travel[/]  {minutes_text(p['travel_minutes'])}"
+    late = f" {due_in(p, now).lstrip('-')}" if name == "Overdue" else ""
+    # Header, then a timeline (design pass 2026-12-02): the status and who it is owed to, the ask once, the facts on
+    # one row; then the Work log's dated entries newest first, then History.
+    lines = [f"[{hue}]{ICON[icon]} {name}{late}[/]  [{grey}]Owed to[/]  [b]{escape(', '.join(x['display_name'] for x in p['people']))}[/]",
+             f"[b]{escape(p['what'])}[/]",
+             f"[{grey}]due[/] {due}{' (inferred)' if p['due_inferred'] else ''}   [{grey}]Work[/]  {minutes_text(p['work_minutes'])}"
+             f"   [{grey}]Travel[/]  {minutes_text(p['travel_minutes'])}"
              f"   [{grey}]Slack-time[/]  [{hue if p['risk'] else PALETTE['fg0']}]{minutes_text(p['slack_time'])}[/]"]
     if p["draft_ready"]:
         lines.append(f"[{PALETTE['yellow']}]{ICON['edited']} Draft ready[/]")
@@ -6292,9 +6311,9 @@ def promise_markup(p: dict, *, console: bool = False) -> str | Text | Content:
         elif link["kind"] == "thread":
             label = f"[@click=app.open_thread({link['target']!r})][underline]{label}[/][/]"
         lines.append(f"[{grey}]{link['kind'].title()}[/]  {label}")
-    work_log = p.get("work_log") or ""
+    status, entries = work_log_parts(p.get("work_log") or "")
     log_head = ""
-    if work_log.strip():
+    if status or entries:
         log_head = "\n".join([*lines, "", f"[{grey}]Work log[/]", ""])
         lines = [""]
     lines += ["", f"[{grey}]History[/]"]
@@ -6308,8 +6327,32 @@ def promise_markup(p: dict, *, console: bool = False) -> str | Text | Content:
         return markup
     # Keep the existing markup parser for each surface; never parse the Work log as markup.
     text = Content if console else Text
-    log = text(work_log.replace("\r\n", "\n").replace("\r", "\n"))
-    return text.assemble(text.from_markup(log_head), log, text.from_markup(markup))
+    log = [status + ("\n\n" if entries else "")] if status else []
+    for n, (day, entry) in enumerate(entries):
+        log += [(f"{day:<8}", grey), entry + ("\n" if n < len(entries) - 1 else "")]
+    return text.assemble(text.from_markup(log_head), *log, text.from_markup(markup))
+
+
+WORK_LOG_ENTRY = re.compile(r"^(\d{4}-\d{2}-\d{2}):[ \t]*(.*)$")
+
+
+def work_log_parts(log: str) -> tuple[str, list[tuple[str, str]]]:
+    """A Work log as agents write it (the current work status, then dated `YYYY-MM-DD: …` entries, oldest first):
+    the status text and the entries newest first as ("Nov 30", text). A line without a date continues its entry."""
+    status, entries = [], []
+    for line in log.replace("\r\n", "\n").replace("\r", "\n").split("\n"):
+        m = WORK_LOG_ENTRY.match(line)
+        try:
+            day = date.fromisoformat(m[1]).strftime("%b %d") if m else None
+        except ValueError:
+            day = None  # not a real date: an ordinary line
+        if day:
+            entries.append([day, m[2]])
+        elif entries:
+            entries[-1][1] += "\n" + line
+        else:
+            status.append(line)
+    return "\n".join(status).strip(), [(d, x.strip()) for d, x in reversed(entries)]
 
 
 def prep_markup(p: dict, now: datetime, *, raw_times: tuple[int | None, int | None] | None = None) -> str:

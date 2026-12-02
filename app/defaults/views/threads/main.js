@@ -223,13 +223,20 @@ export default class Threads extends View {
           .child(div().flex_1().min_w(0).truncate().text_color(t.dim).child(h.summary));
       }
       const r = it.row;
+      // Real columns (from, title, time), as the Console's table: each cell keeps its width, so rows at one depth line
+      // up under the column names.
       return el.child(glyph(r.detail))
-        .child(div().flex_none().max_w(220).truncate().font_semibold().text_color(t.strong ?? t.foreground).child(r.who ?? ""))
-        .when(Boolean(r.where), (e) => e.child(div().flex_shrink(1).min_w(0).max_w(160).truncate().text_color(t.dim).child(`· ${r.where}`)))
-        .when(Boolean(r.drafted), (e) => e.child(div().flex_none().text_color(t.yellow ?? t.status_needs_next).child(EDITED)))
-        .child(div().flex_1().min_w(0).truncate().text_color(t.foreground).child(r.title ?? ""))
-        .child(div().flex_none().text_color(t.dim).child(r.status === "SNOOZED" ? left(r.until) : when(r.last_at)));
+        .child(div().w(WHO).flex_none().truncate().font_semibold().text_color(t.strong ?? t.foreground).child(r.who ?? ""))
+        .child(h_flex().flex_1().min_w(0).gap(4)
+          .when(Boolean(r.drafted), (e) => e.child(div().flex_none().text_color(t.yellow ?? t.status_needs_next).child(EDITED)))
+          .child(div().flex_1().min_w(0).truncate().text_color(t.foreground).child(r.title ?? "")))
+        .child(h_flex().w(TIME).flex_none().justify_end().text_color(t.dim).child(r.status === "SNOOZED" ? left(r.until) : when(r.last_at)));
     };
+    const WHO = 140, TIME = 48;
+    const head = div().px(4).pt(4).child(h_flex().h(22).pl(8 + 14).pr(8).gap(8).items_center().border_l(3).border_color(t.background)
+      .text_size(11).text_color(t.dim).child(div().w(16).flex_none()).child(div().w(WHO).flex_none().child("From"))
+      .child(div().flex_1().child("Title"))
+      .child(h_flex().w(TIME).flex_none().justify_end().child("Time")));
     const legend = [...new Map(VIEWS[view].map((d) => [GLYPH[d][2], d])).values()];
     return v_flex().size_full().min_h(0).bg(t.background).text_size(13)
       .child(h_flex().h(30).flex_none().px(12).gap(8).items_center().border_b(1).border_color(t.border).text_size(12)
@@ -238,6 +245,7 @@ export default class Threads extends View {
         .child(div().text_color(t.dim).child(`· ${count}`)))
       .when(Boolean(this.error), (el) => el.child(div().p(12).text_size(12).text_color(t.danger).child(this.error ?? "")))
       .when(!this.error && count === 0, (el) => el.child(div().p(16).text_color(t.dim).child(EMPTY[view] ?? "")))
+      .when(count > 0, (el) => el.child(head))
       .child(div().flex_1().min_h(0).px(4).py(4).child(
         v_virtual_list("rows", items.length, 26, (i) => keyOf(items[i]), (range) => items.slice(range.start, range.end).map(line))
           .size_full()

@@ -150,6 +150,9 @@ export default class People extends View {
     const t = theme();
     const its = this.items();
     const focusHere = (shared("focus") ?? "list") === "list";
+    // Column names over the rows, as the Console's tables (ADR 0014); widths match the row cells below.
+    const head = (cols) => div().px(4).pt(4).child(h_flex().h(22).px(8).gap(8).items_center().border_l(3).border_color(t.background)
+      .text_size(11).text_color(t.dim).children(cols.map(([label, w]) => (w ? div().w(w).flex_none() : div().flex_1().min_w(0)).child(label))));
     const row = (it) => {
       const sel = it.key === this.hi;
       const el = h_flex().h(26).px(8).gap(8).rounded(4).items_center().cursor_pointer().hover((s) => s.bg(t.hover))
@@ -163,10 +166,9 @@ export default class People extends View {
         .child(div().text_color(t.muted).child(`${it.n} ${it.n === 1 ? "person" : "people"}`));
       const p = it.p;
       return el.child(div().w(16).flex_none().text_color(t.foreground).child("\u{f0013}"))
-        .child(div().w(150).flex_none().truncate().font_semibold().text_color(t.strong ?? t.foreground).child(p.name ?? ""))
-        .child(div().flex_1().min_w(0).truncate().text_color(t.muted).child(p.address ?? ""))
-        .child(div().w(110).flex_none().truncate().text_color(t.foreground).child((p.organizations ?? []).join(", ") || "—"))
-        .child(div().w(44).flex_none().text_color(p.blocked ? t.red : t.muted).child(p.blocked ? `\u{f00ad} ${p.blocked}/${p.identities}` : `0/${p.identities}`))
+        .child(div().w(180).flex_none().truncate().font_semibold().text_color(t.strong ?? t.foreground).child(p.name ?? ""))
+        .child(div().flex_1().min_w(0).truncate().text_color(t.muted).child((p.organizations ?? []).join(", ")))
+        .child(div().w(56).flex_none().text_color(t.red).child(p.blocked ? `\u{f00ad} ${p.blocked}` : "")) // only when blocked
         .child(div().w(40).flex_none().text_color(t.blue).child(p.todo ? `\u{f0766} ${p.todo}` : ""));
     };
     return v_flex().size_full().min_h(0).bg(t.background).text_size(13)
@@ -175,6 +177,7 @@ export default class People extends View {
         .child(div().font_medium().text_color(t.foreground).child("people")))
       .when(Boolean(this.error), (el) => el.child(div().p(12).text_size(12).text_color(t.danger).child(this.error ?? "")))
       .when(!this.error && !this.rows.length, (el) => el.child(div().p(16).text_color(t.muted).child("No people yet. Everyone who writes to you appears here.")))
+      .when(its.length, (el) => el.child(head([["", 16], ["Name", 180], ["Organization", null], ["Blocked", 56], ["Todo", 40]])))
       .child(div().flex_1().min_h(0).px(4).py(4).child(
         v_virtual_list("people", its.length, 26, (i) => String(its[i].key), (range) => its.slice(range.start, range.end).map(row))
           .size_full().track_scroll(this.scroll).on_item_click((key, cx) => {
