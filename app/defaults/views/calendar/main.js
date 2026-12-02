@@ -324,10 +324,14 @@ export default class Calendar extends View {
       .child(v_flex().id("weeks").flex_1().min_h(0).overflow_y_scroll().px(8)
         .children(weeks.map((w, i) => h_flex().id(`w-${i}`).flex_none().w_full().items_stretch().min_h(96).border_b(1).border_color(t.border)
           .children(w.map(dayCell)))));
+    // A narrow window drops the day pane so the month keeps room (FR-CAL-10's rule for Today's pane): the pane needs
+    // 280 px beside a month of at least 700. ponytail: assumes the shipped 248 px rail, as thread/main.js narrow().
+    const width = shared("width");
+    if (typeof width === "number" && width - 248 - 30 < 700 + 280) return month;
     // the day pane's width drags between 280 and 560 px; the window keeps it across repaints (Jeremy, 2026-12-02)
     return h_resizable("calendar-split").size_full().min_h(0)
       .on_resize((sizes, cx) => { this.paneW = sizes[1]; cx.notify(); }) // the hour axis lays blocks out to the pane's width
       .child(resizable_panel().child(month))
-      .child(resizable_panel().size(360).size_range(280, 560).child(pane));
+      .child(resizable_panel().size(Math.max(280, Math.min(360, (width ?? 1400) - 248 - 30 - 700))).size_range(280, 560).child(pane));
   }
 }
