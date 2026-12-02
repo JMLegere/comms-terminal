@@ -202,3 +202,86 @@ def test_an_expansion_is_kept_until_the_events_change(db, monkeypatch):
     assert titles(db, *week, False) == first and len(expanded) == 1
     cal.sync(db, feed(STANDUP.replace("Agent Maple Standup", "Standup")), "2026-10-20T15:01:00+00:00")
     assert {t for _, t, _ in titles(db, *week, False)} == {"Standup"} and len(expanded) == 2
+
+
+VALLEY = """UID:valley
+SUMMARY:Valley View <> Agent Maple Bi-Weekly
+DTSTART:20261202T150000Z
+DTEND:20261202T160000Z
+ORGANIZER:mailto:jeremy@agentmaple.com
+ATTENDEE;PARTSTAT=ACCEPTED:mailto:jeremy@agentmaple.com
+ATTENDEE;PARTSTAT=ACCEPTED:mailto:pat@valleyview.ca"""
+GCLOUD = """UID:gcloud
+SUMMARY:Workbox gcloud
+DTSTART:20261202T170000Z
+DTEND:20261202T180000Z
+ORGANIZER:mailto:jeremy@agentmaple.com"""
+OVERLAP = """UID:overlap
+SUMMARY:Overlap call
+DTSTART:20261202T173000Z
+DTEND:20261202T190000Z
+ORGANIZER:mailto:jeremy@agentmaple.com
+ATTENDEE;PARTSTAT=DECLINED:mailto:jeremy@agentmaple.com
+ATTENDEE;PARTSTAT=ACCEPTED:mailto:sam@agentmaple.com"""
+
+
+def test_outside_is_anyone_beyond_jeremys_own_domains(db):
+    cal.sync(db, feed(STANDUP, DINNER, VALLEY))
+    by = {e["uid"]: e for e in cal.expand(db, date(2026, 12, 2), date(2026, 12, 3))}
+    assert (by["standup"]["outside"], by["valley"]["outside"]) == (False, True)
+    assert not cal.expand(db, date(2026, 10, 20), date(2026, 10, 21))[-1]["outside"]  # Dinner: a Block
+
+
+def test_short_title_drops_agent_maple():
+    assert cal.short_title("Valley View <> Agent Maple Bi-Weekly") == "Valley View <> Bi-Weekly"
+    assert cal.short_title("AGENT MAPLE: Standup") == "Standup"
+    assert cal.short_title("Standup - agent  maple") == "Standup"
+    assert cal.short_title("Sync (weekly)") == "Sync (weekly)"
+    assert cal.short_title("Agent Maple") == "Agent Maple"  # nothing would be left
+
+
+def test_month_cells_hold_chips_by_kind_in_order(db, monkeypatch):
+    from comms_terminal import clock
+    now = datetime(2026, 12, 2, 12, 30, tzinfo=HFX)
+    monkeypatch.setattr(clock, "now", lambda: now)
+    cal.sync(db, feed(STANDUP, VALLEY, GCLOUD, OVERLAP))
+    weeks = cal.month(db, date(2026, 12, 1), now)
+    assert weeks[0][0]["date"] == "2026-11-30" and not weeks[0][0]["in_month"]
+    assert weeks[-1][-1]["date"] == "2027-01-03" and len(weeks) == 5
+    cell = weeks[0][2]
+    assert cell["today"] and cell["date"] == "2026-12-02"
+    got = [(c["time"], c["kind"], c["title"], c["faded"], c["declined"], c["past"]) for c in cell["chips"]]
+    assert got == [("10:00", "internal", "Standup", True, False, True),
+                   ("11:00", "outside", "Valley View <> Bi-Weekly", False, False, True),
+                   ("13:00", "block", "Workbox gcloud", False, False, False),
+                   ("13:30", "internal", "Overlap call", False, True, False)]
+
+
+def test_promise_due_and_unprepared_prep_are_items(db, monkeypatch):
+    from datetime import timezone
+    from comms_terminal import clock, promises
+    now = datetime(2026, 12, 2, 12, 0, tzinfo=HFX)
+    monkeypatch.setattr(clock, "now", lambda: now.astimezone(timezone.utc))
+    with db:
+        db.execute("INSERT INTO promises (what, due_at, state, created_at) VALUES ('Send the deck', ?, 'OPEN', ?)",
+                   (clock.iso(datetime(2026, 12, 2, 16, 0, tzinfo=HFX)), clock.iso(now)))
+        db.execute("INSERT INTO promises (what, due_at, state, created_at, closed_at) VALUES ('Old', ?, 'FULFILLED', ?, ?)",
+                   (clock.iso(datetime(2026, 12, 2, 15, 0, tzinfo=HFX)), clock.iso(now), clock.iso(now)))
+        for uri, prepped in (("tana:a", 0), ("tana:b", 1)):
+            db.execute("INSERT INTO preps (event_uri, title, start_at, end_at, has_prep, travel_minutes, prepped)"
+                       " VALUES (?, ?, ?, ?, 1, 30, ?)", (uri, f"Meeting {uri}", clock.iso(datetime(2026, 12, 2, 14, tzinfo=HFX)),
+                                                         clock.iso(datetime(2026, 12, 2, 15, tzinfo=HFX)), prepped))
+    got = [(i["kind"], i["title"], f"{i['at']:%H:%M}") for i in cal.items(db, date(2026, 12, 2), date(2026, 12, 3))]
+    assert got == [("prep", "Prep · Meeting tana:a", "13:30"), ("promise", "Send the deck", "16:00")]
+    labels = [c["label"] for c in cal.month(db, date(2026, 12, 1), now)[0][2]["chips"]]
+    assert labels == ["prep", "due"]
+
+
+def test_day_layout_packs_overlaps_into_lanes(db):
+    now = datetime(2026, 12, 2, 12, 30, tzinfo=HFX)
+    cal.sync(db, feed(VALLEY, GCLOUD, OVERLAP, OFF.replace("20261012", "20261202").replace("20261013", "20261203")))
+    d = cal.day_layout(db, date(2026, 12, 2), now)
+    assert [c["title"] for c in d["strip"]] == ["Thanksgiving"] and d["now_min"] == 750
+    got = [(b["title"], b["start_min"], b["end_min"], b["lane"], b["lanes"]) for b in d["blocks"]]
+    assert got == [("Valley View <> Bi-Weekly", 660, 720, 0, 1), ("Workbox gcloud", 780, 840, 0, 2),
+                   ("Overlap call", 810, 900, 1, 2)]

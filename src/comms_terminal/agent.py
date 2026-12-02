@@ -1196,7 +1196,7 @@ def _events(db, a) -> str:
     if a.json:
         return "".join(json.dumps({**{k: e[k] for k in ("id", "kind", "all_day", "title", "location", "join_url",
                                                           "organizer", "attendees", "state", "repeats", "deleted_at")},
-                                   "start": e["start"].isoformat(), "end": e["end"].isoformat(),
+                                   "start": calendar.local_iso(e["start"]), "end": calendar.local_iso(e["end"]),
                                    **calendar.promise_origin(db, e)}) + "\n" for e in found)
     return "".join(event_line(e) + "\n" for e in found) or "No Events.\n"
 

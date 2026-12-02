@@ -270,15 +270,16 @@ def writes_broken(ctx):
 
 
 async def open_event_page(app, pilot, uid, day=date(2026, 11, 5)):
-    """Open a synthetic feed Event through Calendar's day pane and Enter."""
-    from comms_terminal.tui import DayList, EventPage
+    """Open a synthetic feed Event from the Calendar: its day selected, Enter into the day, its chip, Enter."""
+    from comms_terminal.tui import EventPage, MonthGrid
 
     app.main.go("calendar")
     await pilot.pause(0.2)
-    day_list = app.main.query_one(DayList)
-    day_list.show(day, cal.items(app.db, day, day + timedelta(days=1)))
-    day_list.highlighted = 1 + next(n for n, item in enumerate(day_list.items) if item.get("uid") == uid)
-    day_list.focus()
+    grid = app.main.query_one(MonthGrid)
+    grid.set_cursor(day)
+    chips = grid.cell()["chips"]
+    grid.set_cursor(day, next(n for n, c in enumerate(chips) if c["event"] and c["event"]["uid"] == uid))
+    grid.focus()
     await pilot.press("enter")
     await pilot.pause(0.2)
     assert isinstance(app.main.page, EventPage)

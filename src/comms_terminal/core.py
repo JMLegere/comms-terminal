@@ -510,6 +510,46 @@ def segments(markup: str | Text) -> list:
             for line in text.split("\n", allow_blank=True)]
 
 
+def _calendar_banner(db):
+    """No provider yet, or the feed is broken and this is the copy as of its last good fetch (FR-13d); else None."""
+    from .tui import ICON, PALETTE, clock, escape
+    p, why = calendar.provider(db), calendar.broken(db)
+    if p is None:
+        return f"[{PALETTE['grey1']}]No Event provider yet: add the google-calendar-ics credential (runbook §3g).[/]"
+    if why:
+        since = clock.local(datetime.fromisoformat(p["ok_at"])).strftime("%a %H:%M") if p["ok_at"] else "earlier"
+        return (f"[b {PALETTE['red']}]{ICON['broken']} Google Calendar unreachable[/]"
+                f" [{PALETTE['grey1']}]{escape(why)} · showing the copy as of {since}[/]")
+    return None
+
+
+@query("calendar.month", month="string")
+def _calendar_month(core, db, month):
+    """The Calendar page for `month` (YYYY-MM): its `banner` as segment lines or null, and `weeks` Monday to
+    Sunday, each cell with `date`, `in_month`, `today` and its `chips` laid out by calendar.month (FR-CAL-1..7)."""
+    from datetime import date
+    banner = _calendar_banner(db)
+    return {"banner": segments(banner) if banner else None,
+            "weeks": calendar.month(db, date.fromisoformat(month + "-01"))}
+
+
+@query("today.calendar")
+def _today_calendar(core, db):
+    """The Today Calendar pane (FR-CAL-10): `next`, the Event the bottom bar calls next (FR-CAL-14) as a chip with
+    `left` minutes, or null; `now`, the Event under way, or null; and `days`, today and tomorrow laid out on an hour
+    axis by calendar.day_layout."""
+    from datetime import timedelta
+    from . import clock
+    now = clock.local()
+    current, nxt = calendar.now_and_next(db, now)
+    card = lambda e: e and calendar.chip({**e, "type": e["kind"], "kind": "event", "at": clock.local(e["start"])}, now)  # noqa: E731
+    out = card(nxt)
+    if out:
+        out["left"] = int((clock.local(nxt["start"]) - now).total_seconds() // 60)
+    return {"next": out, "now": card(current),
+            "days": [calendar.day_layout(db, now.date() + timedelta(days=n), now) for n in (0, 1)]}
+
+
 @query("calendar.page", start="string", end="string")
 def _calendar_page(core, db, start, end):
     """The Calendar on the local days [start, end), as the Console's CalendarPage: its `banner` (no provider yet, or
@@ -518,15 +558,8 @@ def _calendar_page(core, db, start, end):
     `items` with what each opens."""
     from datetime import date
 
-    from .tui import CAL_COUNTS, CAL_LINES, ICON, PALETTE, cal_by_day, cal_line, cal_mark, cal_style, cal_time, clock, escape
-    p, why = calendar.provider(db), calendar.broken(db)
-    banner = None
-    if p is None:
-        banner = f"[{PALETTE['grey1']}]No Event provider yet: add the google-calendar-ics credential (runbook §3g).[/]"
-    elif why:
-        since = clock.local(datetime.fromisoformat(p["ok_at"])).strftime("%a %H:%M") if p["ok_at"] else "earlier"
-        banner = (f"[b {PALETTE['red']}]{ICON['broken']} Google Calendar unreachable[/]"
-                  f" [{PALETTE['grey1']}]{escape(why)} · showing the copy as of {since}[/]")
+    from .tui import CAL_COUNTS, CAL_LINES, ICON, cal_by_day, cal_line, cal_mark, cal_style, cal_time
+    banner = _calendar_banner(db)
     days = {}
     for day, items in cal_by_day(calendar.items(db, date.fromisoformat(start), date.fromisoformat(end))).items():
         events = [i for i in items if i["kind"] == "event"]
@@ -942,7 +975,7 @@ def _events(core, db, start, end):
     """Calendar Events overlapping the local days [start, end), both YYYY-MM-DD, in start order."""
     from datetime import date
     found = calendar.expand(db, date.fromisoformat(start), date.fromisoformat(end), deleted=False)
-    return [{**e, "start": e["start"].isoformat(), "end": e["end"].isoformat()} for e in found]
+    return [{**e, "start": calendar.local_iso(e["start"]), "end": calendar.local_iso(e["end"])} for e in found]
 
 
 @query("connections.list")

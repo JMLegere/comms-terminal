@@ -186,12 +186,15 @@ def _occurrence(o, mine: set[str], series: set[str], deleted: dict) -> dict:
     state = mine_row["state"] if mine_row else "ACCEPTED"  # his own Event, or one he holds without a guest list
     others = {a["email"] for a in attendees} | ({organizer["email"]} if organizer else set())
     kind = "all-day" if all_day else "meeting" if others - mine else "block"
+    from .inbox import _org
+    own = {_org(m.rsplit("@", 1)[1]) for m in mine if "@" in m}
+    outside = any("@" in e and _org(e.rsplit("@", 1)[1]) not in own for e in others - mine)  # FR-CAL-3
     text = f"{o.get('LOCATION', '')}\n{o.get('DESCRIPTION', '')}"
     join = str(o.get("X-GOOGLE-CONFERENCE", "")) or next(iter(JOIN.findall(text)), "")
     uid = str(o["UID"])
     rid = _rid(o["RECURRENCE-ID"].dt) if "RECURRENCE-ID" in o else ""
     deleted_at = deleted.get((uid, rid)) or deleted.get((uid, ""))
-    return {"id": f"{uid}|{rid}", "uid": uid, "kind": kind, "start": start, "end": end, "all_day": all_day,
+    return {"id": f"{uid}|{rid}", "uid": uid, "kind": kind, "outside": outside, "start": start, "end": end, "all_day": all_day,
             "title": str(o.get("SUMMARY", "")) or "(no title)", "location": str(o.get("LOCATION", "")),
             "description": str(o.get("DESCRIPTION", "")), "organizer": organizer, "attendees": attendees,
             "state": state, "join_url": join, "repeats": uid in series, "deleted_at": deleted_at,
@@ -367,6 +370,11 @@ def now_and_next(db, now: datetime | None = None) -> tuple[dict | None, dict | N
             min(later, key=lambda e: clock.local(e["start"])) if later else None)
 
 
+def local_iso(value) -> str:
+    """An Event's start or end as printed: a datetime in Jeremy's local offset (FR-CAL-12), an all-day date as is."""
+    return clock.local(value).isoformat() if isinstance(value, datetime) else value.isoformat()
+
+
 def _when(value: str | None) -> datetime | None:
     try:
         return clock.local(datetime.fromisoformat(value)) if value else None
@@ -410,4 +418,125 @@ def items(db, start: date, end: date) -> list[dict]:
                         (start.isoformat(), end.isoformat(), issues_on)):
         add("issue", clock.local(date.fromisoformat(i["planned_day"])).isoformat(),  # on its Planned day (FR-UI-3)
             f"{i['identifier']} · {i['title']}", i["id"])
-    return sorted(out, key=lambda i: (not i["all_day"], i["at"]))
+    from . import prep, promises  # both read the calendar: imported here, not at the top
+    for (pid,) in db.execute("SELECT id FROM promises WHERE state = 'OPEN'"):  # Promise due (FR-CAL-13)
+        p = promises.promise(db, pid)
+        names = ", ".join(x["display_name"] for x in p["people"] if x["display_name"])
+        add("promise", p["due_at"], f"{p['what']} · {names}" if names else p["what"], pid)
+    events = [i for i in out if i["kind"] == "event"]
+    for m in prep.rows(db):  # an unprepared Meeting's Prep at its leave-by time (FR-CAL-13)
+        if not m["prepared"]:
+            start = _when(m["start_at"])
+            ev = next((e for e in events if e["at"] == start and e["title"] == m["title"]), None)
+            add("prep", m["leave_at"], f"Prep · {m['title']}", m["event_uri"],
+                **({"event": {"uid": ev["uid"], "id": ev["id"], "repeats": bool(ev["repeats"])}} if ev else {}))
+    # all-day Events, then untimed items, then timed items by start (FR-CAL-2)
+    return sorted(out, key=lambda i: (not i["all_day"], i["all_day"] and i["kind"] != "event", i["at"]))
+
+
+BRAND = re.compile(r"agent\s*maple", re.IGNORECASE)
+EDGE = " \t:;,-–—|·<>/&+"
+
+
+def short_title(title: str) -> str:
+    """The title a chip shows: every "agent maple" dropped with the separators it leaves at the edges; a title
+    that would become empty stays whole (FR-CAL-17). The Event page, Threads and the CLI keep the full title."""
+    left = re.sub(r"\s{2,}", " ", BRAND.sub(" ", title)).strip(EDGE)
+    return left or title
+
+
+LABEL = {"task": "task", "snooze": "wakes", "draft": "sends", "enrollment": "starts", "issue": "issue",
+         "promise": "due", "prep": "prep"}
+
+
+def by_day(found) -> dict:
+    """Calendar Items by local day; an Event that spans days is on each of them."""
+    out = {}
+    for i in found:
+        day = last = i["at"].date()
+        if i["kind"] == "event":
+            last = max(day, (clock.local(i["end"]) - timedelta(microseconds=1)).date())
+        while day <= last:
+            out.setdefault(day, []).append(i)
+            day += timedelta(days=1)
+    return out
+
+
+def chip(i, now: datetime) -> dict:
+    """One Calendar Item as both renderers draw it: kind (outside, internal, block, allday for Events; the item
+    kind otherwise), a short label for non-Events, time, the short title, its flags and what it opens."""
+    if i["kind"] == "event":
+        kind = ("allday" if i["all_day"] else "block" if i["type"] == "block" else
+                "outside" if i["outside"] else "internal")
+        end = clock.local(i["end"])
+        return {"kind": kind, "label": None, "time": None if i["all_day"] else f"{clock.local(i['start']):%H:%M}",
+                "title": short_title(i["title"]), "start": clock.local(i["start"]).isoformat() if not i["all_day"]
+                else i["start"].isoformat(), "end": end.isoformat() if not i["all_day"] else i["end"].isoformat(),
+                "faded": bool(i["repeats"]), "declined": i["state"] == "DECLINED",
+                "unanswered": i["state"] == "NEEDS-ACTION", "deleted": bool(i["deleted_at"]),
+                "past": (end <= now) if not i["all_day"] else i["end"] <= now.date(),
+                "ref": None, "event": {"uid": i["uid"], "id": i["id"], "repeats": bool(i["repeats"])}, "join_url": i["join_url"] or None,
+                "people": len(i["attendees"]), "place": i["location"].split("\n")[0][:60]}
+    return {"kind": i["kind"], "label": LABEL[i["kind"]], "time": None if i["all_day"] else f"{i['at']:%H:%M}",
+            "title": short_title(i["title"]), "start": i["at"].isoformat(), "end": i["at"].isoformat(),
+            "faded": False, "declined": False, "unanswered": False, "deleted": False,
+            "past": i["at"] < now if not i["all_day"] else i["at"].date() < now.date(),
+            "ref": i.get("ref"), "event": i.get("event"), "join_url": None, "task": i.get("task")}
+
+
+def month(db, first: date, now: datetime | None = None) -> list[list[dict]]:
+    """The month holding `first` as Monday-to-Sunday weeks (FR-CAL-1): each cell has its date, in_month, today and
+    every chip in FR-CAL-2 order; neighbouring months' days fill the first and last weeks (FR-CAL-11: no cap)."""
+    now = now or clock.local()
+    first = first.replace(day=1)
+    start = first - timedelta(days=first.weekday())
+    nxt = (first + timedelta(days=32)).replace(day=1)
+    end = nxt + timedelta(days=(7 - nxt.weekday()) % 7)
+    days = by_day(items(db, start, end))
+    weeks, day = [], start
+    while day < end:
+        weeks.append([{"date": d.isoformat(), "in_month": d.month == first.month, "today": d == now.date(),
+                       "chips": [chip(i, now) for i in days.get(d, [])]}
+                      for d in (day + timedelta(days=n) for n in range(7))])
+        day += timedelta(days=7)
+    return weeks
+
+
+def day_layout(db, day: date, now: datetime | None = None) -> dict:
+    """One day on an hour axis for the Today Calendar pane (FR-CAL-10): the untimed strip, and timed blocks with
+    minutes from local midnight (clipped to the day, at least 15 long) packed into lanes where they overlap."""
+    now = now or clock.local()
+    found = by_day(items(db, day, day + timedelta(days=1))).get(day, [])
+    midnight = clock.local(day)
+    strip, blocks = [], []
+    for i in found:
+        c = chip(i, now)
+        if i["all_day"]:
+            strip.append(c)
+            continue
+        start = clock.local(i["start"]) if i["kind"] == "event" else i["at"]
+        end = clock.local(i["end"]) if i["kind"] == "event" else start
+        lo = max(0, int((start - midnight).total_seconds() // 60))
+        hi = min(1440, int((end - midnight).total_seconds() // 60))
+        blocks.append(c | {"start_min": lo, "end_min": min(1440, max(hi, lo + 15))})
+    _lanes(blocks)
+    return {"date": day.isoformat(), "today": day == now.date(), "strip": strip, "blocks": blocks,
+            "now_min": int((now - midnight).total_seconds() // 60) if day == now.date() else None}
+
+
+def _lanes(blocks: list[dict]) -> None:
+    """Give each block `lane` (the first free column) and `lanes` (columns in its overlapping group)."""
+    blocks.sort(key=lambda b: (b["start_min"], -b["end_min"]))
+    group, ends, group_end = [], [], -1
+    for b in blocks + [None]:
+        if b is None or b["start_min"] >= group_end:
+            for g in group:
+                g["lanes"] = len(ends)
+            if b is None:
+                break
+            group, ends = [], []
+        lane = next((n for n, e in enumerate(ends) if e <= b["start_min"]), len(ends))
+        ends[lane:lane + 1] = [b["end_min"]]
+        b["lane"] = lane
+        group.append(b)
+        group_end = max(group_end, b["end_min"]) if group[:-1] else b["end_min"]

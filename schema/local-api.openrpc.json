@@ -126,6 +126,34 @@
    }
   },
   {
+   "name": "calendar.month",
+   "summary": "The Calendar page for `month` (YYYY-MM): its `banner` as segment lines or null, and `weeks` Monday to Sunday, each cell with `date`, `in_month`, `today` and its `chips` laid out by calendar.month (FR-CAL-1..7).",
+   "params": [
+    {
+     "name": "month",
+     "required": true,
+     "schema": {
+      "type": "string"
+     }
+    },
+    {
+     "name": "origin",
+     "required": false,
+     "schema": {
+      "enum": [
+       "view",
+       "panel"
+      ]
+     },
+     "summary": "view or panel; panel when omitted"
+    }
+   ],
+   "result": {
+    "name": "result",
+    "schema": {}
+   }
+  },
+  {
    "name": "calendar.page",
    "summary": "The Calendar on the local days [start, end), as the Console's CalendarPage: its `banner` (no provider yet, or the feed is broken and this is the copy as of its last good fetch) as segment lines, and per day (YYYY-MM-DD) the cell's Events (start and mark, title, colour), the `more` count, the Calendar Item `tally`, and the day pane's `items` with what each opens.",
    "params": [
@@ -4999,6 +5027,27 @@
       "type": "string"
      }
     },
+    {
+     "name": "origin",
+     "required": false,
+     "schema": {
+      "enum": [
+       "view",
+       "panel"
+      ]
+     },
+     "summary": "view or panel; panel when omitted"
+    }
+   ],
+   "result": {
+    "name": "result",
+    "schema": {}
+   }
+  },
+  {
+   "name": "today.calendar",
+   "summary": "The Today Calendar pane (FR-CAL-10): `next`, the Event the bottom bar calls next (FR-CAL-14) as a chip with `left` minutes, or null; `now`, the Event under way, or null; and `days`, today and tomorrow laid out on an hour axis by calendar.day_layout.",
+   "params": [
     {
      "name": "origin",
      "required": false,

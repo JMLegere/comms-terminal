@@ -366,6 +366,9 @@ Authorized scope: Phases 1–5 on a branch from `dev`, stopping at gates (L21). 
 | 2026-12-01T15:19-04:00 | Claude Code | Inspected `calendar.py`, `core.py`, `tui.py`, App views, `keys.json`, `main.py`, tests; checked `TZ` in the container's service processes | This PRD; R5 resolved | §2, §4, §6 citations | Observed |
 | 2026-12-01T15:30-04:00 | Claude Code | Recorded D-1 answer | FR-CAL-11 placement set | §7 L17 | Observed |
 | 2026-12-01T20:51-04:00 | Claude Code | `/ask` round; built month mock `5-month-page.html`; rewrote PRD as revision 2 | Draft revision 2; D-2 open | §1, §3, §5, §7 L18–L22 | Observed |
+| 2026-12-02T10:30-04:00 (about) | Claude Code | Branch `feat/calendar-redesign` cut from `main`, not `dev`: `origin/dev` was 288 commits behind and recent PRs merge to `main` | Branch only; nothing pushed | `git log` | Observed |
+| 2026-12-02T10:30-04:00 (about) | Claude Code | Phase 1: `outside`, Promise due and Prep items, `short_title`, `chip`, `month`, `day_layout`, `calendar.month` and `today.calendar` queries, local offsets in `events --json` and `calendar.events` | `tests/test_calendar.py`, `tests/test_core.py` pass | Steps 1.1–1.5 | Observed |
+| 2026-12-02T10:30-04:00 (about) | Claude Code | Phase 2: Console month page (no day pane), keys and mouse; AS-CAL-1–7 and 9–11 written and passing; AS-CAL-8 left `@wip` for Phase 4; capture at 160×45 on real Events | Gate capture ready | `features/calendar.feature`, `tests/steps/calendar_page_steps.py`, `tests/test_calendar_console.py` | Observed |
 
 ## 9. Sources and coverage check
 

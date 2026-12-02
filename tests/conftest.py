@@ -1,7 +1,7 @@
 import pytest
 
 pytest_plugins = ["steps.inbox_steps", "steps.adapter_steps", "steps.composition_steps", "steps.sequence_steps",
-                  "steps.calendar_steps", "steps.app_steps", "steps.pipeline_steps", "steps.module_steps", "steps.undo_steps",
+                  "steps.calendar_steps", "steps.calendar_page_steps", "steps.app_steps", "steps.pipeline_steps", "steps.module_steps", "steps.undo_steps",
                   "steps.issue_steps", "steps.queue_steps", "steps.promise_steps"]
 
 
@@ -45,3 +45,12 @@ def _modules_on(request, monkeypatch):
             db.executemany("INSERT OR IGNORE INTO modules (id, enabled) VALUES (?, 1)", [(m,) for m in inbox.MODULES])
             db.commit()
     monkeypatch.setattr(inbox, "migrate", migrate_on)
+
+
+@pytest.fixture(autouse=True)
+def _timezone_follows_tz():
+    """A test that sets TZ with monkeypatch and calls time.tzset() leaves the process zone behind once TZ is
+    restored; set up before monkeypatch, this tears down after it and re-reads the restored TZ."""
+    yield
+    import time
+    time.tzset()
