@@ -25,6 +25,9 @@ pub struct Node {
     pub padding: f32,
     pub gap: f32,
     pub card: bool,
+    /// `"min_width": 1400`: the block shows only while the window (in zoom-1 units, `shared("width")`) is at least
+    /// this wide, as the Today Calendar pane (FR-CAL-10). Hidden, it takes no room.
+    pub min_width: Option<f32>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -80,7 +83,8 @@ pub fn parse(v: &Value) -> Result<Node, String> {
     };
     let number = |key: &str| v.get(key).and_then(Value::as_f64).unwrap_or(0.0) as f32;
     let card = v.get("card").and_then(Value::as_bool).unwrap_or(false);
-    Ok(Node { id, kind, size, view, pages, children, background: token("background"), border, padding: number("padding"), gap: number("gap"), card })
+    let min_width = v.get("min_width").and_then(Value::as_f64).map(|w| w as f32);
+    Ok(Node { id, kind, size, view, pages, children, background: token("background"), border, padding: number("padding"), gap: number("gap"), card, min_width })
 }
 
 impl Node {
@@ -130,6 +134,9 @@ mod tests {
         let views = node.views();
         assert_eq!(views[..5], ["brand", "nav", "topbar", "threads", "today"]);
         assert!(!views.contains(&"day".to_owned()), "the Calendar has no day pane (FR-CAL-16)");
+        let agenda = node.find("agenda").unwrap(); // the Today Calendar pane, on Today only, wide windows only (FR-CAL-10)
+        assert_eq!((agenda.view_on(Some("today"), Some("task")), agenda.view_on(Some("calendar"), None)), (Some("agenda"), Some("")));
+        assert_eq!(agenda.min_width, Some(1400.));
         for page in ["calendar", "drafts", "draft", "cases", "case", "people", "person", "organization", "pipeline", "sequence", "event", "status"] {
             assert!(views.contains(&page.to_owned()), "{page}");
         }

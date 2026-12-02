@@ -690,6 +690,9 @@ impl AppWindow {
             if node.view_on(page.as_str(), detail.as_str()) == Some("") {
                 return div().into_any_element(); // hidden on this page: a full page takes the room
             }
+            if node.min_width.is_some_and(|m| host::shared("width").as_f64().is_some_and(|w| (w as f32) < m)) {
+                return div().into_any_element(); // hidden on a narrow window: the other blocks take the room
+            }
         }
         let mut el = div().relative().min_w_0().min_h_0();
         el = match node.size {

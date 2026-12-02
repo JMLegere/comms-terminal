@@ -117,6 +117,37 @@
                 "today:promise": "side",
                 "promises": "side"
               }
+            },
+            {
+              "id": "agenda",
+              "type": "block",
+              "size": {
+                "px": 340
+              },
+              "view": "agenda",
+              "card": true,
+              "min_width": 1400,
+              "pages": {
+                "today": "agenda",
+                "calendar": null,
+                "drafts": null,
+                "cases": null,
+                "tasks": null,
+                "sequences": null,
+                "pipeline": null,
+                "people": null,
+                "organizations": null,
+                "channels": null,
+                "person": null,
+                "organization": null,
+                "connection": null,
+                "context": null,
+                "event": null,
+                "case": null,
+                "issues": null,
+                "actions": null,
+                "promises": null
+              }
             }
           ]
         },
