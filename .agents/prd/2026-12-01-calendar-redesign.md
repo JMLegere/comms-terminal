@@ -355,6 +355,10 @@ Authorized scope: Phases 1–5 on a branch from `dev`, stopping at gates (L21). 
 | L22 | 2026-12-01 | Hour axis "Full day, opens at now"; "Yes, Tab moves columns" (arrows move days on the Calendar page) | Jeremy, structured question | — | Approved | Revision 1 "08–20, widen to fit"; global `←`/`→` on this page |
 | L23 | 2026-12-01 | D-2: busy month cells, "i like A" (rows grow to fit every item) | Plannotator review of `5-month-page.html` | — | Approved | `+N more` |
 | L24 | 2026-12-01 | Revision 2 approved, "Approve, start building"; titles: "drop all 'agent maple' case insensitive" | Jeremy, structured question | Shared prefix wastes chip width | Approved | Proposed "leading prefix only" |
+| L25 | 2026-12-02 | Console gate: "selected day should be outlined", "text should fit better. every single event it truncated" | Plannotator review of the Console captures | Fill hid the selection; one-line chips cut every title | Done | Filled selected day; one-line chips |
+| L26 | 2026-12-02 | "lets me see the app not the tui"; "cal is unreadable"; non-Event items "collapse these into 'x todos'" | Jeremy, chat and structured question | On real data about 60% of chips were Snoozed wakes, Promises due, Tasks and starts | Approved | FR-CAL-2 (every item a chip) |
+| L27 | 2026-12-02 | "todos should be at the top of the day"; times "10h" and "10h30"; the outline must not displace the day's contents | Jeremy, chat on the App preview | — | Done | Todos below Events; `10`, `10:30` |
+| L28 | 2026-12-02 | "the calendar should have a pane on the right that shows the selected day in detail" | Jeremy, chat on the App preview | — | Done in the App; Console to follow | L20 "Drop it" (day pane) |
 
 ## 8. Work log
 
