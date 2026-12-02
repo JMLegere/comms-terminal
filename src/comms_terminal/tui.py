@@ -101,7 +101,7 @@ ModalScreen { background: #7c6f64 25%; align: center middle; }
 #monthgrid { height: 1fr; scrollbar-size-horizontal: 0; scrollbar-size-vertical: 1; }
 .calweek { height: auto; }
 #calbanner { height: auto; }
-#calhead { height: 1; }
+#calhead { height: 1; margin-bottom: 1; link-color: #4f3829; link-background: #f2e5bc; link-style: none; link-color-hover: #f9f5d7; link-background-hover: #45707a; link-style-hover: bold; }
 #calweekdays { height: 2; }
 #eventscroll { height: 1fr; padding: 1 1; }
 #plscroll { height: 1fr; padding: 1 0 0 0; }
@@ -7140,25 +7140,32 @@ def cal_wrap(text: str, width: int) -> list[str]:
     return [cal_fit(line, width) for line in lines]
 
 
-def cal_chip(c: dict, width: int, chosen: bool = False, out: bool = False) -> list[str]:
+def cal_chip(c: dict, width: int, chosen: bool = False, out: bool = False, hover: bool = False,
+             ground: str = "") -> list[str]:
     """One chip (calendar.chip) as lines of `width` cells: an Event's kind bar and tint, or a non-Event's coloured
-    label (FR-CAL-3); repeats, items over and other months' days faded; declined dashed and struck; `?`
-    unanswered. A long title wraps onto a second line."""
-    flags = (" dim" if c["faded"] or c["past"] or out else "") + (" reverse" if chosen else "")
+    label (FR-CAL-3); the start time quieter than the title; repeats, items over and other months' days faded;
+    declined dashed and struck; `?` unanswered; a long title wraps onto a second line. The chip under the pointer
+    is bold (FR-CAL-9); `ground` is the day's own background behind an untinted chip."""
+    flags = (" dim" if c["faded"] or c["past"] or out else "") + (" reverse" if chosen else "") + (" b" if hover else "")
     when = f"{cal_clock(c['time'])} " if c["time"] else ""
     if c["label"] is None:
         colour = PALETTE[CAL_KIND[c["kind"]]]
-        bg = "" if c["declined"] else f" on {PALETTE[CAL_KIND[c['kind']] + '_bg']}"
+        bg = f" on {ground}" if c["declined"] and ground else "" if c["declined"] else f" on {PALETTE[CAL_KIND[c['kind']] + '_bg']}"
         fg = PALETTE["grey1"] if c["declined"] or c["deleted"] else PALETTE["fg1"]
         strike = " strike" if c["declined"] or c["deleted"] else ""
         bar = cal_span(f"{colour}{bg}{flags}", "┆" if c["declined"] else "▌")
-        return [bar + cal_span(f"{fg}{bg}{strike}{flags}", line)
-                for line in cal_wrap(f"{when}{'?' if c['unanswered'] else ''}{c['title']}", width - 1)]
-    head = len(f" {when}{c['label']}")
+        lines = cal_wrap(f"{when}{'?' if c['unanswered'] else ''}{c['title']}", width - 1)
+        head = len(when) if lines[0].startswith(when) else 0
+        return [bar + cal_span(f"{PALETTE['grey2']}{bg}{flags}", lines[0][:head])
+                + cal_span(f"{fg}{bg}{strike}{flags}", lines[0][head:])] + [
+            bar + cal_span(f"{fg}{bg}{strike}{flags}", line) for line in lines[1:]]
+    bg = f" on {ground}" if ground else ""
     lines = cal_wrap(f" {when}{c['label']} {c['title']}", width)
+    t, head = len(f" {when}"), len(f" {when}{c['label']}")
     label = PALETTE[CAL_LABEL.get(c["kind"], "aqua")]
-    return [cal_span(f"{label}{flags}", lines[0][:head]) + cal_span(f"{PALETTE['fg0']}{flags}", lines[0][head:])] + [
-        cal_span(f"{PALETTE['fg0']}{flags}", line) for line in lines[1:]]
+    return [cal_span(f"{PALETTE['grey2']}{bg}{flags}", lines[0][:t]) + cal_span(f"{label}{bg}{flags}", lines[0][t:head])
+            + cal_span(f"{PALETTE['fg0']}{bg}{flags}", lines[0][head:])] + [
+        cal_span(f"{PALETTE['fg0']}{bg}{flags}", line) for line in lines[1:]]
 
 
 def cal_rule(widths: list[int], below: int | None, above: int | None) -> str:
@@ -7177,25 +7184,33 @@ def cal_selected(week: list, cursor: date) -> int | None:
     return next((n for n, c in enumerate(week) if c["date"] == cursor.isoformat()), None)
 
 
-def cal_week(week: list, widths: list[int], cursor: date, item: int | None, next_week: list | None = None) -> str:
-    """One week row of calendar.month: each day's date and every chip (FR-CAL-11: the row grows to fit), the
-    selected day outlined, and the rule under the week."""
+def cal_week(week: list, widths: list[int], cursor: date, item: int | None, next_week: list | None = None,
+             hover: tuple | None = None) -> str:
+    """One week row of calendar.month: each day's date and every chip (FR-CAL-11: the row grows to fit), Saturday
+    and Sunday on a quieter ground, the selected day outlined, the rule under the week. `hover` is (col, chip)
+    under the pointer: that chip is bold, that day's date underlined."""
     sel = cal_selected(week, cursor)
-    cells = []
+    cells, grounds = [], []
     for col, (cell, width) in enumerate(zip(week, widths)):
         day, out = date.fromisoformat(cell["date"]), not cell["in_month"]
+        ground = PALETTE["bg2"] if col >= 5 else ""
+        on = f" on {ground}" if ground else ""
         num = f"{day.day}" + (f" {day:%b}" if day.day == 1 else "")
+        under = " underline" if hover and hover[0] == col else ""
         style = (f"b {PALETTE['bg0']} on {PALETTE['red']}" if cell["today"] else
-                 f"b {PALETTE['fg1'] if col == sel else PALETTE['grey0'] if out else PALETTE['grey1']}")
-        lines = [" " + cal_span(style, num) + " " * max(0, width - 2 - cell_len(num))]
+                 f"b {PALETTE['fg1'] if col == sel else PALETTE['grey0'] if out else PALETTE['grey1']}{on}{under}")
+        lines = [cal_span(ground and f"on {ground}", " ") + cal_span(style, num)
+                 + cal_span(ground and f"on {ground}", " " * max(0, width - 2 - cell_len(num)))]
         for n, c in enumerate(cell["chips"]):
-            lines += cal_chip(c, width - 1, col == sel and item == n, out)
+            lines += cal_chip(c, width - 1, col == sel and item == n, out, bool(hover) and hover == (col, n), ground)
         cells.append(lines)
+        grounds.append(ground)
     rows = max(3, max(map(len, cells)))
     edge = lambda k: cal_span(f"b {PALETTE['blue']}" if sel is not None and k in (sel, sel + 1) else PALETTE["bg5"], "│")  # noqa: E731
+    blank = lambda w, g: cal_span(g and f"on {g}", " " * (w - 1))  # noqa: E731
     body = "\n".join(edge(0) + "".join(
-        (lines[r] if r < len(lines) else " " * (w - 1)) + edge(k + 1) for k, (lines, w) in enumerate(zip(cells, widths)))
-        for r in range(rows))
+        (lines[r] if r < len(lines) else blank(w, g)) + edge(k + 1)
+        for k, (lines, w, g) in enumerate(zip(cells, widths, grounds))) for r in range(rows))
     return body + "\n" + cal_rule(widths, sel, cal_selected(next_week, cursor) if next_week else None)
 
 
@@ -7216,10 +7231,19 @@ class CalWeek(Static):
         super().__init__(classes="calweek")
         self.n = n
 
+    def col_at(self, x: int) -> int:
+        edges = list(accumulate(self.parent.widths(), initial=1))[1:]
+        return next((n for n, e in enumerate(edges) if x < e), 6)
+
     def on_click(self, event):
-        grid = self.parent
-        edges = list(accumulate(grid.widths(), initial=1))[1:]
-        grid.click(self.n, next((n for n, e in enumerate(edges) if event.x < e), 6), event.y, event.chain)
+        self.parent.click(self.n, self.col_at(event.x), event.y, event.chain)
+
+    def on_mouse_move(self, event):
+        grid, col = self.parent, self.col_at(event.x)
+        grid.hover_at((self.n, col, cal_hit(grid.weeks[self.n][col], grid.widths()[col], event.y)))
+
+    def on_leave(self, _):
+        self.parent.hover_at(None)
 
 
 class CalHead(Static):
@@ -7250,7 +7274,7 @@ class MonthGrid(VerticalScroll, can_focus=True):
         super().__init__(id="monthgrid")
         self.cursor = clock.local().date()
         self.first = self.cursor.replace(day=1)
-        self.weeks, self.item = [], None
+        self.weeks, self.item, self.hover = [], None, None
 
     def on_mount(self):
         self.load()
@@ -7277,14 +7301,17 @@ class MonthGrid(VerticalScroll, can_focus=True):
         widths = self.widths()
         page = self.parent
         page.query_one("#calhead").update(
-            f"[b {PALETTE['blue']}][@click=prev] ‹ [/]{self.first:%B %Y}[@click=next] › [/][/]"
-            f"  [{PALETTE['grey1']}][@click=today]t today[/][/]")
-        page.query_one("#calweekdays").update(cal_span(PALETTE["grey1"], " " + "".join(
-            cal_fit(f" {d}", w) for d, w in zip(("Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"), widths)))
+            f"[b {PALETTE['fg1']}]{self.first:%B %Y}[/]   [@click=prev] ‹ [/] [@click=today] Today [/] [@click=next] › [/]")
+        this_week = [c["today"] for w in self.weeks for c in w]
+        today_col = this_week.index(True) % 7 if True in this_week else None
+        page.query_one("#calweekdays").update(" " + "".join(
+            cal_span(f"b {PALETTE['red']}" if n == today_col else PALETTE["grey1"], cal_fit(f" {d}", w))
+            for n, (d, w) in enumerate(zip(("Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"), widths)))
             + "\n" + cal_rule(widths, None, cal_selected(self.weeks[0], self.cursor) if self.weeks else None))
         for n, (widget, week) in enumerate(zip(self.children, self.weeks)):
             nxt = self.weeks[n + 1] if n + 1 < len(self.weeks) else None
-            widget.update(cal_week(week, widths, self.cursor, self.item, nxt))
+            hover = self.hover[1:] if self.hover and self.hover[0] == n else None
+            widget.update(cal_week(week, widths, self.cursor, self.item, nxt, hover))
 
     def cell(self, day: date | None = None) -> dict:
         key = (day or self.cursor).isoformat()
@@ -7304,6 +7331,11 @@ class MonthGrid(VerticalScroll, can_focus=True):
         week = next((n for n, w in enumerate(self.weeks) if any(c["date"] == day.isoformat() for c in w)), None)
         if week is not None:
             self.scroll_to_widget(self.children[week], animate=False)
+
+    def hover_at(self, target):
+        if target != self.hover:  # redraw only when the pointer moves onto another chip or day
+            self.hover = target
+            self.draw()
 
     def click(self, week: int, col: int, y: int, chain: int):
         cell = self.weeks[week][min(col, 6)]
