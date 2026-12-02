@@ -68,7 +68,7 @@ def test_every_query_answers_on_the_demo_data(demo_core):
               "draft_id": first("SELECT id FROM composition_drafts"), "sequence_id": first("SELECT id FROM sequences"),
               "person_id": first("SELECT id FROM persons"), "domain": first("SELECT domain FROM organizations"),
               "name": "revenue", "text": "a", "commands": [], "recent": [], "connection_id": first("SELECT id FROM connections"),
-              "start": "2026-01-01", "end": "2026-12-31", "mode": "all", "organization_id": "", "org_id": first("SELECT id FROM organizations"),
+              "start": "2026-01-01", "end": "2026-12-31", "month": "2026-12", "day": "2026-12-02", "mode": "all", "organization_id": "", "org_id": first("SELECT id FROM organizations"),
               "task_id": first("SELECT id FROM tasks WHERE state = 'DUE'"), "since": "2000-01-01", "service": True,
               "enrollment_id": first("SELECT id FROM enrollments"),
               "promise_id": promise_id,
@@ -684,3 +684,30 @@ def test_an_answer_that_only_confirms_a_laptop_write_reloads_nothing(service, la
     threading.Event().wait(0.1)
     assert syncer.changed == [] and not [m for m in got if m["params"]["kind"] == "rows"]
     assert c.call_from_thread(inbox.get_thread, c.db, tid).status == "DONE"
+
+
+def test_calendar_queries_print_local_times_and_lay_out_the_month_and_today(demo_core, monkeypatch):
+    """AS-CAL-9 (local offsets), calendar.month cells and today.calendar's next matching the bottom bar."""
+    from datetime import date
+    from comms_terminal import calendar, clock
+    monkeypatch.setenv("TZ", "America/Halifax")
+    import time
+    time.tzset()
+    now = datetime(2026, 12, 2, 16, 0, tzinfo=timezone.utc)  # 12:00 Halifax
+    monkeypatch.setattr(clock, "now", lambda: now)
+    db = inbox.connect(demo_core.db_path)
+    calendar.sync(db, "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nX-WR-CALNAME:jeremy@agentmaple.com\r\nBEGIN:VEVENT\r\n"
+                      "DTSTAMP:20261020T150000Z\r\nUID:late\r\nSUMMARY:Agent Maple: Late call\r\nDTSTART:20261202T220000Z\r\n"
+                      "DTEND:20261202T230000Z\r\nORGANIZER:mailto:jeremy@agentmaple.com\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n")
+    db.close()
+    found = call(demo_core, "calendar.events", start="2026-12-02", end="2026-12-03")["result"]
+    assert [e["start"] for e in found] == ["2026-12-02T18:00:00-04:00"]
+    weeks = call(demo_core, "calendar.month", month="2026-12")["result"]["weeks"]
+    cell = next(c for w in weeks for c in w if c["date"] == "2026-12-02")
+    assert cell["today"] and [(c["time"], c["kind"], c["title"]) for c in cell["chips"]
+                              if c["label"] is None] == [("18:00", "block", "Late call")]
+    pane = call(demo_core, "today.calendar")["result"]
+    assert pane["next"]["title"] == "Late call" and pane["next"]["left"] == 360
+    assert [d["date"] for d in pane["days"]] == ["2026-12-02", "2026-12-03"] and pane["days"][0]["now_min"] == 720
+    assert call(demo_core, "shell.summary")["result"]["next"]["title"] == "Agent Maple: Late call"
+    assert date.fromisoformat(pane["days"][1]["date"]) - date.fromisoformat(pane["days"][0]["date"]) == timedelta(days=1)

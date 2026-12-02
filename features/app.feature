@@ -319,14 +319,14 @@ Feature: App
     Then its row reads "Proposal · Intro" and All clear reads "Next wake · Mon 02 Nov 09:00"
 
   @AS-CONF-14 @FR-CONF-10
-  Scenario: The Calendar is one scrolling grid of week rows split by month
+  Scenario: The Calendar's chips read short and open where they live
     Given the App's Calendar around the turn of a month
     When it lays out its weeks
-    Then a separator row starts each month and splits the week it falls in, and cells read "1 Nov" and "3 today"
+    Then times read short, cells read "1 Dec" and "2", and each chip opens where it lives
 
   @AS-CONF-14 @FR-CONF-10
   Scenario: o on an Event toasts its join link
-    Given an Event with a join link in the App's day pane and on its Event page
+    Given an Event with a join link in the App's Calendar and on its Event page
     When Jeremy presses o in each
     Then each toasts the link, which opens on Ctrl+click, and nothing opens at once
 

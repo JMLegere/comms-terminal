@@ -22,6 +22,7 @@ from collections.abc import MutableMapping
 from datetime import date, datetime, timedelta
 from functools import cache, partial
 from importlib import resources
+from itertools import accumulate
 from pathlib import Path
 
 from rich.cells import cell_len, set_cell_size
@@ -70,6 +71,8 @@ PALETTE = {  # gruvbox-material light, hard background (sainnhe/gruvbox-material
     "fg0": "#654735", "fg1": "#4f3829", "grey0": "#a89984", "grey1": "#928374", "grey2": "#7c6f64",
     "red": "#c14a4a", "orange": "#c35e0a", "yellow": "#b47109", "green": "#6c782e", "aqua": "#4c7a5d",
     "blue": "#45707a", "purple": "#945e80",
+    # Calendar chip tints, each kind's colour at 20 % over bg0 (NFR-CAL-2)
+    "blue_bg": "#d5dac4", "purple_bg": "#e5d7c6", "yellow_bg": "#ebdbae", "green_bg": "#dddcb5",
 }
 
 
@@ -95,13 +98,11 @@ ModalScreen { background: #7c6f64 25%; align: center middle; }
 #main { width: 1fr; }
 #main.split { width: 2fr; }
 #main.split.wide { width: 5fr; }
-#monthgrid { height: 1fr; scrollbar-size-horizontal: 0; }
-.calweek, .calsep { height: auto; }
-.calsep { margin-top: 1; }
+#monthgrid { height: 1fr; scrollbar-size-horizontal: 0; scrollbar-size-vertical: 1; }
+.calweek { height: auto; }
 #calbanner { height: auto; }
-#daylist { height: 1fr; background: #f9f5d7; border: none; padding: 1 0; }
-#daylist > .option-list--option-highlighted { background: #f5edca; text-style: none; }
-#daylist:focus > .option-list--option-highlighted { background: #eee0b7; color: #4f3829; }
+#calhead { height: 1; margin-bottom: 1; link-color: #4f3829; link-background: #f2e5bc; link-style: none; link-color-hover: #f9f5d7; link-background-hover: #45707a; link-style-hover: bold; }
+#calweekdays { height: 2; }
 #eventscroll { height: 1fr; padding: 1 1; }
 #plscroll { height: 1fr; padding: 1 0 0 0; }
 .plbox { height: auto; border: round #a89984; border-title-align: left; border-title-color: #45707a;
@@ -7080,8 +7081,7 @@ class ActionQueuePage(TablePage):
 
 CAL_LINES = 4  # Event lines in a day cell; the rest show as +N
 CAL_COUNTS = (("task", "tasks"), ("snooze", "SNOOZED"), ("draft", "edited"), ("enrollment", "sequence"),
-              ("issue", "issues"))
-CAL_WEEKS = (26, 52)  # weeks rendered before and after today; the cursor reaching an edge widens it
+              ("issue", "issues"), ("promise", "promise"), ("prep", "promise"))
 
 
 def cal_by_day(items) -> dict:
@@ -7112,175 +7112,315 @@ def cal_mark(e) -> str:
     return "?" if e["state"] == "NEEDS-ACTION" else "~" if e["state"] == "TENTATIVE" else ""
 
 
-def cal_blocks(start: date, end: date) -> list:
-    """Week rows from Monday `start` to `end`, split at each month's first day by a separator row."""
-    blocks, day = [("sep", start)], start
-    while day < end:
-        week = [day + timedelta(days=i) for i in range(7)]
-        first = next((d for d in week if d.day == 1), None)
-        if first is not None and first != week[0]:
-            blocks += [("week", [d if d < first else None for d in week]), ("sep", first),
-                       ("week", [d if d >= first else None for d in week])]
+CAL_KIND = {"outside": "blue", "internal": "purple", "block": "yellow", "allday": "green"}  # chip colours (NFR-CAL-2)
+CAL_LABEL = {"promise": "orange", "prep": "orange"}  # a non-Event item's label colour; the rest are aqua
+
+
+def cal_span(style: str, text: str) -> str:
+    return f"[{style}]{escape(text)}[/]" if style else escape(text)
+
+
+def cal_fit(text: str, width: int) -> str:
+    """Cut or pad to `width` terminal cells: a wide emoji in a title must not push the next day over."""
+    return set_cell_size(set_cell_size(text, width - 1) + "…", width) if cell_len(text) > width else set_cell_size(text, width)
+
+
+CAL_CHIP_LINES = 2  # a chip wraps its title onto a second line before it cuts it
+
+
+def cal_clock(hhmm: str) -> str:
+    """10:00 -> 10h, 09:30 -> 9h30 (Jeremy's format): short, so more of the title fits."""
+    h, m = hhmm.split(":")
+    return f"{int(h)}h" if m == "00" else f"{int(h)}h{m}"
+
+
+def cal_wrap(text: str, width: int) -> list[str]:
+    """`text` on up to CAL_CHIP_LINES lines of `width` cells, the last cut with … if it still does not fit."""
+    lines = textwrap.wrap(text, width, max_lines=CAL_CHIP_LINES, placeholder="…") or [""]
+    return [cal_fit(line, width) for line in lines]
+
+
+def cal_chip(c: dict, width: int, chosen: bool = False, out: bool = False, hover: bool = False,
+             ground: str = "") -> list[str]:
+    """One chip (calendar.chip) as lines of `width` cells: an Event's kind bar and tint, or a non-Event's coloured
+    label (FR-CAL-3); the start time quieter than the title; repeats, items over and other months' days faded;
+    declined dashed and struck; `?` unanswered; a long title wraps onto a second line. The chip under the pointer
+    is bold (FR-CAL-9); `ground` is the day's own background behind an untinted chip."""
+    flags = (" dim" if c["faded"] or c["past"] or out else "") + (" reverse" if chosen else "") + (" b" if hover else "")
+    when = f"{cal_clock(c['time'])} " if c["time"] else ""
+    if c["label"] is None:
+        colour = PALETTE[CAL_KIND[c["kind"]]]
+        bg = f" on {ground}" if c["declined"] and ground else "" if c["declined"] else f" on {PALETTE[CAL_KIND[c['kind']] + '_bg']}"
+        fg = PALETTE["grey1"] if c["declined"] or c["deleted"] else PALETTE["fg1"]
+        strike = " strike" if c["declined"] or c["deleted"] else ""
+        bar = cal_span(f"{colour}{bg}{flags}", "┆" if c["declined"] else "▌")
+        lines = cal_wrap(f"{when}{'?' if c['unanswered'] else ''}{c['title']}", width - 1)
+        head = len(when) if lines[0].startswith(when) else 0
+        return [bar + cal_span(f"{PALETTE['grey2']}{bg}{flags}", lines[0][:head])
+                + cal_span(f"{fg}{bg}{strike}{flags}", lines[0][head:])] + [
+            bar + cal_span(f"{fg}{bg}{strike}{flags}", line) for line in lines[1:]]
+    bg = f" on {ground}" if ground else ""
+    lines = cal_wrap(f" {when}{c['label']} {c['title']}", width)
+    t, head = len(f" {when}"), len(f" {when}{c['label']}")
+    label = PALETTE[CAL_LABEL.get(c["kind"], "aqua")]
+    return [cal_span(f"{PALETTE['grey2']}{bg}{flags}", lines[0][:t]) + cal_span(f"{label}{bg}{flags}", lines[0][t:head])
+            + cal_span(f"{PALETTE['fg0']}{bg}{flags}", lines[0][head:])] + [
+        cal_span(f"{PALETTE['fg0']}{bg}{flags}", line) for line in lines[1:]]
+
+
+def cal_rule(widths: list[int], below: int | None, above: int | None) -> str:
+    """The line between two weeks: the selected day's outline closes under it (└─┘) or opens over it (┌─┐)."""
+    out = []
+    for col, w in enumerate(widths):
+        corners = "└┘" if col == below else "┌┐" if col == above else None
+        if corners:
+            out.append(cal_span(f"b {PALETTE['blue']}", corners[0] + "─" * (w - 1) + corners[1]))
         else:
-            blocks += ([("sep", first)] if first is not None and blocks[-1] != ("sep", first) else []) + [("week", week)]
-        day += timedelta(days=7)
-    return blocks
+            out.append(cal_span(PALETTE["bg5"], ("" if col and (col - 1) in (below, above) else "─") + "─" * (w - 1)))
+    return "".join(out) + ("" if len(widths) - 1 in (below, above) else cal_span(PALETTE["bg5"], "─"))
 
 
-def cal_cell(day, items, width, cursor, today) -> list[str]:
-    """One day cell: its date, up to CAL_LINES Events, and a count line for the inbox's Calendar Items."""
-    if day is None:
-        return [" " * width] * (CAL_LINES + 2)
-    on = day == cursor
-    bg = f" on {PALETTE['bg4']}" if on else ""
-    def cut(s):  # by terminal cells: a wide emoji in a title must not push the next day over
-        return set_cell_size(set_cell_size(s, width - 2) + "…" if cell_len(s) > width - 1 else s, width)
-    head = f"{day.day}" + (f" {day:%b}" if day.day == 1 else "") + (" today" if day == today else "")
-    lines = [f"[b {PALETTE['blue'] if day == today else PALETTE['fg1'] if on else PALETTE['grey1']}{bg}]{escape(cut(' ' + head))}[/]"]
-    events = [i for i in items if i["kind"] == "event"]
-    shown = events if len(events) <= CAL_LINES else events[:CAL_LINES - 1]
-    for e in shown:
-        text = f" {'' if e['all_day'] else cal_time(e['start']) + ' '}{cal_mark(e)}{e['title']}"
-        lines.append(f"[{cal_style(e)}{bg}]{escape(cut(text))}[/]")
-    if len(events) > len(shown):
-        lines.append(f"[{PALETTE['grey1']}{bg}]{escape(cut(f' +{len(events) - len(shown)} more'))}[/]")
-    lines += [f"[{PALETTE['fg0']}{bg}]{' ' * width}[/]"] * (CAL_LINES + 1 - len(lines))
-    counts = Counter(i["kind"] for i in items)
-    tally = " ".join(f"{ICON[icon]}{counts[kind]}" for kind, icon in CAL_COUNTS if counts[kind])
-    lines.append(f"[{PALETTE['grey1']}{bg}]{escape(cut(' ' + tally))}[/]")
-    return lines
+def cal_selected(week: list, cursor: date) -> int | None:
+    return next((n for n, c in enumerate(week) if c["date"] == cursor.isoformat()), None)
+
+
+def cal_week(week: list, widths: list[int], cursor: date, item: int | None, next_week: list | None = None,
+             hover: tuple | None = None) -> str:
+    """One week row of calendar.month: each day's date and every chip (FR-CAL-11: the row grows to fit), Saturday
+    and Sunday on a quieter ground, the selected day outlined, the rule under the week. `hover` is (col, chip)
+    under the pointer: that chip is bold, that day's date underlined."""
+    sel = cal_selected(week, cursor)
+    cells, grounds = [], []
+    for col, (cell, width) in enumerate(zip(week, widths)):
+        day, out = date.fromisoformat(cell["date"]), not cell["in_month"]
+        ground = PALETTE["bg2"] if col >= 5 else ""
+        on = f" on {ground}" if ground else ""
+        num = f"{day.day}" + (f" {day:%b}" if day.day == 1 else "")
+        under = " underline" if hover and hover[0] == col else ""
+        style = (f"b {PALETTE['bg0']} on {PALETTE['red']}" if cell["today"] else
+                 f"b {PALETTE['fg1'] if col == sel else PALETTE['grey0'] if out else PALETTE['grey1']}{on}{under}")
+        lines = [cal_span(ground and f"on {ground}", " ") + cal_span(style, num)
+                 + cal_span(ground and f"on {ground}", " " * max(0, width - 2 - cell_len(num)))]
+        open_ = col == sel and item is not None  # an entered day lists its todos; otherwise one "N todos" line on top
+        if cell["todos"] and not open_:
+            lines.append(cal_span(f"{PALETTE['aqua']}{' dim' if out else ''}{' b' if hover == (col, 0) else ''}"
+                                  f"{' on ' + ground if ground else ''}", cal_fit(cal_todos(cell), width - 1)))
+        skip = 0 if open_ else len(cell["todos"])  # indexes count every item, todos first
+        for n, c in enumerate(cell_items(cell, open_), skip):
+            lines += cal_chip(c, width - 1, col == sel and item == n, out, bool(hover) and hover == (col, n), ground)
+        cells.append(lines)
+        grounds.append(ground)
+    rows = max(3, max(map(len, cells)))
+    edge = lambda k: cal_span(f"b {PALETTE['blue']}" if sel is not None and k in (sel, sel + 1) else PALETTE["bg5"], "│")  # noqa: E731
+    blank = lambda w, g: cal_span(g and f"on {g}", " " * (w - 1))  # noqa: E731
+    body = "\n".join(edge(0) + "".join(
+        (lines[r] if r < len(lines) else blank(w, g)) + edge(k + 1)
+        for k, (lines, w, g) in enumerate(zip(cells, widths, grounds))) for r in range(rows))
+    return body + "\n" + cal_rule(widths, sel, cal_selected(next_week, cursor) if next_week else None)
+
+
+def cal_todos(cell: dict) -> str:
+    n = len(cell["todos"])
+    return f" {n} todo{'' if n == 1 else 's'}"
+
+
+def cell_items(cell: dict, open_: bool) -> list:
+    """What a day's items are: its todos once the day is entered (Jeremy: todos on top), then its Events."""
+    return (cell["todos"] if open_ else []) + cell["chips"]
+
+
+def cal_hit(cell: dict, width: int, y: int, open_: bool = False) -> int | None:
+    """The item under line `y` of a day cell (line 0 is the date), or None; the "N todos" line is the first todo.
+    Indexes count every item, todos first, as MonthGrid.items does."""
+    if y < 1:
+        return None
+    line, skip = 1, 0
+    if cell["todos"] and not open_:
+        if y == 1:
+            return 0
+        line, skip = 2, len(cell["todos"])
+    for n, c in enumerate(cell_items(cell, open_), skip):
+        line += len(cal_chip(c, width - 1))
+        if y < line:
+            return n
+    return None
+
+
+class CalWeek(Static):
+    """One week row; a click selects the day under it, or its chip, and a double-click opens the chip (FR-CAL-9)."""
+
+    def __init__(self, n: int):
+        super().__init__(classes="calweek")
+        self.n = n
+
+    def col_at(self, x: int) -> int:
+        edges = list(accumulate(self.parent.widths(), initial=1))[1:]
+        return next((n for n, e in enumerate(edges) if x < e), 6)
+
+    def on_click(self, event):
+        self.parent.click(self.n, self.col_at(event.x), event.y, event.chain)
+
+    def on_mouse_move(self, event):
+        grid, col = self.parent, self.col_at(event.x)
+        cell = grid.weeks[self.n][col]
+        open_ = cell["date"] == grid.cursor.isoformat() and grid.item is not None
+        grid.hover_at((self.n, col, cal_hit(cell, grid.widths()[col], event.y, open_)))
+
+    def on_leave(self, _):
+        self.parent.hover_at(None)
+
+
+class CalHead(Static):
+    """The month's name with ‹ › and Today, each clickable (FR-CAL-9)."""
+
+    def action_prev(self):
+        self.app.main.query_one(MonthGrid).action_month(-1)
+
+    def action_next(self):
+        self.app.main.query_one(MonthGrid).action_month(1)
+
+    def action_today(self):
+        self.app.main.query_one(MonthGrid).action_today()
 
 
 class MonthGrid(VerticalScroll, can_focus=True):
-    """One scrolling month grid: week rows, a separator row where each month starts, the cursor on a day."""
-    BINDINGS = [Binding("h", "move(-1)", "day", key_display="h/l"), Binding("l", "move(1)", show=False),
-                Binding("j", "move(7)", "week", key_display="j/k"), Binding("k", "move(-7)", show=False),
+    """The Calendar's month (FR-CAL-1..11): one row per week, grown to fit its busiest day, the cursor on a day.
+    Enter steps into the day so up and down pick its items; Escape steps back out (FR-CAL-8)."""
+    BINDINGS = [Binding("h", "move(-1)", "day", key_display="←/→"), Binding("l", "move(1)", show=False),
+                Binding("j", "move(7)", "week", key_display="↑/↓"), Binding("k", "move(-7)", show=False),
+                Binding("down", "move(7)", show=False), Binding("up", "move(-7)", show=False),
                 Binding("left_curly_bracket", "month(-1)", "month", key_display="{/}"),
                 Binding("right_curly_bracket", "month(1)", show=False), Binding("t", "today", "today"),
-                Binding("tab", "day_pane", "day"), Binding("enter", "day_pane", show=False),
-                Binding("escape", "back", show=False)]
+                Binding("enter", "enter", "open"), Binding("o", "join", "join link"),
+                Binding("tab", "rail", show=False), Binding("escape", "back", show=False)]
 
     def __init__(self):
         super().__init__(id="monthgrid")
-        self.today = date.today()
-        self.cursor = self.today
-        monday = self.today - timedelta(days=self.today.weekday())
-        self.start, self.end = monday - timedelta(weeks=CAL_WEEKS[0]), monday + timedelta(weeks=CAL_WEEKS[1])
-        self.by_day, self.blocks, self.shown = {}, [], []
+        self.cursor = clock.local().date()
+        self.first = self.cursor.replace(day=1)
+        self.weeks, self.item, self.hover = [], None, None
 
     def on_mount(self):
-        self.opened = False
         self.load()
 
     def on_resize(self, _):
-        self.render_blocks()
-        if not self.opened and self.size.width:  # first drawn at its real width: open on two weeks before today
-            self.opened = True
-            self.scroll_to_day(self.today - timedelta(weeks=2), top=True)
+        self.draw()
+
+    def widths(self) -> list[int]:
+        """Seven day widths (each with its right border) filling the page after the left border (FR-CAL-1)."""
+        base, extra = divmod(max(56, self.scrollable_content_region.width - 1), 7)  # inside the scrollbar
+        return [base + (n < extra) for n in range(7)]
 
     def load(self):
-        """Read the window's Calendar Items and draw it."""
-        self.today = date.today()
-        self.by_day = cal_by_day(cal.items(self.app.db, self.start, self.end))
-        blocks = cal_blocks(self.start, self.end)
-        if blocks != self.blocks:
-            self.blocks = blocks
+        """Lay out the month (calendar.month) and draw it."""
+        self.weeks = cal.month(self.app.db, self.first)
+        if len(self.children) != len(self.weeks):
             self.remove_children()
-            self.mount_all([Static(classes="calsep" if kind == "sep" else "calweek") for kind, _ in blocks])
-            self.shown = [None] * len(blocks)
-        self.render_blocks()
+            self.mount_all([CalWeek(n) for n in range(len(self.weeks))])
+        self.draw()
 
-    def block_markup(self, kind, days) -> str:
-        width = max(6, (self.size.width - 1) // 7)
-        if kind == "sep":
-            label = f"── {days:%B %Y} "
-            return f"[b {PALETTE['blue']}]{label}{'─' * max(0, width * 7 - len(label))}[/]"
-        cells = [cal_cell(d, self.by_day.get(d, []) if d else [], width, self.cursor, self.today) for d in days]
-        return "\n".join("".join(row) for row in zip(*cells)) + f"\n[{PALETTE['bg5']}]{'─' * (width * 7)}[/]"
-
-    def render_blocks(self, only=None):
+    def draw(self):
         if not self.size.width:
             return
-        for i, (widget, (kind, days)) in enumerate(zip(self.children, self.blocks)):
-            if only is not None and i not in only:
-                continue
-            markup = self.block_markup(kind, days)
-            if markup != self.shown[i]:  # unchanged rows: no redraw
-                self.shown[i] = markup
-                widget.update(markup)
+        widths = self.widths()
+        page = self.parent
+        page.query_one("#calhead").update(
+            f"[b {PALETTE['fg1']}]{self.first:%B %Y}[/]   [@click=prev] ‹ [/] [@click=today] Today [/] [@click=next] › [/]")
+        this_week = [c["today"] for w in self.weeks for c in w]
+        today_col = this_week.index(True) % 7 if True in this_week else None
+        page.query_one("#calweekdays").update(" " + "".join(
+            cal_span(f"b {PALETTE['red']}" if n == today_col else PALETTE["grey1"], cal_fit(f" {d}", w))
+            for n, (d, w) in enumerate(zip(("Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"), widths)))
+            + "\n" + cal_rule(widths, None, cal_selected(self.weeks[0], self.cursor) if self.weeks else None))
+        for n, (widget, week) in enumerate(zip(self.children, self.weeks)):
+            nxt = self.weeks[n + 1] if n + 1 < len(self.weeks) else None
+            hover = self.hover[1:] if self.hover and self.hover[0] == n else None
+            widget.update(cal_week(week, widths, self.cursor, self.item, nxt, hover))
 
-    def block_of(self, day) -> int:
-        return next(i for i, (kind, days) in enumerate(self.blocks) if kind == "week" and day in days)
+    def cell(self, day: date | None = None) -> dict:
+        key = (day or self.cursor).isoformat()
+        return next(c for week in self.weeks for c in week if c["date"] == key)
 
-    def scroll_to_day(self, day, top=False):
-        i = self.block_of(day)
-        if top:  # by row arithmetic: right after drawing, the rows' heights are not laid out yet
-            y = sum(2 if kind == "sep" else CAL_LINES + 3 for kind, _ in self.blocks[:i])
-            self.set_timer(0.05, lambda: self.scroll_to(y=y, animate=False))
-        else:
-            self.scroll_to_widget(self.children[i], animate=False)
+    def items(self) -> list:
+        return cell_items(self.cell(), True)
 
-    def set_cursor(self, day):
-        if not self.start <= day < self.end:  # the edge of the drawn window: widen it and draw again
-            self.start, self.end = min(self.start, day - timedelta(weeks=26)), max(self.end, day + timedelta(weeks=26))
-            self.start -= timedelta(days=self.start.weekday())
-            self.cursor = day
+    def chosen(self) -> dict | None:
+        items = self.items()
+        return items[self.item] if self.item is not None and self.item < len(items) else None
+
+    def set_cursor(self, day: date, item: int | None = None):
+        self.cursor, self.item = day, item
+        if day.replace(day=1) != self.first:  # a day of another month shows that month (AS-CAL-4)
+            self.first = day.replace(day=1)
             self.load()
         else:
-            old, self.cursor = self.block_of(self.cursor), day
-            self.render_blocks(only={old, self.block_of(day)})
-        self.scroll_to_day(day)
-        self.parent.day_changed()
+            self.draw()
+        week = next((n for n, w in enumerate(self.weeks) if any(c["date"] == day.isoformat() for c in w)), None)
+        if week is not None:
+            self.scroll_to_widget(self.children[week], animate=False)
+
+    def hover_at(self, target):
+        if target != self.hover:  # redraw only when the pointer moves onto another chip or day
+            self.hover = target
+            self.draw()
+
+    def click(self, week: int, col: int, y: int, chain: int):
+        cell = self.weeks[week][min(col, 6)]
+        item = cal_hit(cell, self.widths()[min(col, 6)], y, cell["date"] == self.cursor.isoformat() and self.item is not None)
+        self.focus()
+        self.set_cursor(date.fromisoformat(cell["date"]), item)
+        if item is not None and chain >= 2:
+            self.action_enter()
 
     def action_move(self, days):
-        self.set_cursor(self.cursor + timedelta(days=days))
+        items = self.items()
+        if self.item is not None and abs(days) == 7:  # inside a day, up and down step through its items
+            self.item = max(0, min(len(items) - 1, self.item + (1 if days > 0 else -1)))
+            self.draw()
+        else:
+            self.set_cursor(self.cursor + timedelta(days=days))
 
     def action_month(self, step):
-        first = self.cursor.replace(day=1)
+        first = self.first
         self.set_cursor((first + timedelta(days=32)).replace(day=1) if step > 0 else (first - timedelta(days=1)).replace(day=1))
 
     def action_today(self):
-        self.set_cursor(date.today())
-        self.scroll_to_day(date.today() - timedelta(weeks=2), top=True)
+        self.set_cursor(clock.local().date())
 
-    def action_day_pane(self):
-        self.app.main.query_one(DayList).focus()
-
-    def action_back(self):
-        self.app.main.back()
-
-
-class DayList(OptionList):
-    """The right pane on the Calendar: every Calendar Item of the cursor's day, Enter opens one."""
-    BINDINGS = [Binding("j", "cursor_down", "move", key_display="j/k"), Binding("k", "cursor_up", show=False),
-                Binding("o", "join", "join link"), Binding("tab", "grid", "month"),
-                Binding("escape", "grid", show=False)]
-
-    def show(self, day, items):
-        self.items = items
-        self.clear_options()
-        self.add_option(Option(f"[b {PALETTE['blue']}]{day:%A, %B %-d}[/]", disabled=True))
-        for n, i in enumerate(items):
-            self.add_option(Option(cal_line(i), id=str(n)))
-        if not items:
-            self.add_option(Option(f"[{PALETTE['grey1']}]Nothing on this day.[/]", disabled=True))
-
-    def selected_item(self):
-        o = self.highlighted is not None and self.get_option_at_index(self.highlighted)
-        return self.items[int(o.id)] if o and o.id is not None else None
-
-    def on_option_list_option_selected(self, event):
-        event.stop()
-        if event.option.id is not None:
-            cal_open(self.app, self.items[int(event.option.id)])
+    def action_enter(self):
+        if self.item is None:
+            if self.items():
+                self.item = 0
+                self.draw()
+        elif c := self.chosen():
+            cal_chip_open(self.app, c)
 
     def action_join(self):
-        i = self.selected_item()
-        url = i and i.get("join_url")
+        c = self.chosen() or next((c for c in self.cell()["chips"] if c.get("join_url") and not c["past"]), None)
+        url = c and c.get("join_url")
         self.app.notify(f"[link='{render.target(url)}']{escape(url)}[/link]" if url else "No join link for this.")
 
-    def action_grid(self):
-        self.app.main.query_one(MonthGrid).focus()
+    def action_rail(self):
+        self.app.main.rail.focus()
+
+    def action_back(self):
+        if self.item is not None:
+            self.item = None
+            self.draw()
+        else:
+            self.app.main.back()
+
+
+def cal_chip_open(app, c):
+    """Open a chip where it lives: an Event's page, else as cal_open opens its Calendar Item."""
+    if c["label"] is None:
+        e = cal.current(app.db, c["event"])
+        if e is None:
+            app.notify("This Event is unavailable.")
+            return
+        app.main.open(lambda: EventPage({**e, "kind": "event", "type": e["kind"], "at": clock.local(e["start"])}))
+    else:
+        cal_open(app, c)
 
 
 def cal_line(i) -> str:
@@ -7289,7 +7429,8 @@ def cal_line(i) -> str:
     if i["kind"] != "event":
         icon = dict(CAL_COUNTS)[i["kind"]]
         when = "" if i["all_day"] else f"{i['at']:%H:%M}  "
-        what = {"task": "Task", "snooze": "wakes", "draft": "sends", "enrollment": "starts", "issue": "planned"}[i["kind"]]
+        what = {"task": "Task", "snooze": "wakes", "draft": "sends", "enrollment": "starts", "issue": "planned",
+                "promise": "due", "prep": "prep"}[i["kind"]]
         return f"[{grey}]{when}{ICON[icon]} {what}[/]  {escape(i['title'])}"
     when = "all day" if i["all_day"] else f"{clock.local(i['start']):%H:%M}–{clock.local(i['end']):%H:%M}"
     state = {"NEEDS-ACTION": "unanswered", "TENTATIVE": "maybe", "DECLINED": "declined"}.get(i["state"], "")
@@ -7311,6 +7452,10 @@ def cal_open(app, i):
         main.open_thread(i["ref"])
     elif i["kind"] == "enrollment":
         main.open_person(i["ref"])
+    elif i["kind"] == "prep" and i.get("event") and (e := cal.current(app.db, i["event"])):
+        main.open(lambda: EventPage({**e, "kind": "event", "type": e["kind"], "at": clock.local(e["start"])}))
+    elif i["kind"] in ("promise", "prep"):  # a Promise, or a Prep without its Event, opens on the Promises page
+        main.open(PromisesPage)
     elif i["kind"] == "issue":  # a planned Issue opens on the Issues page (FR-UI-3)
         page = IssuesPage()
         main.open(lambda: page)
@@ -7323,24 +7468,23 @@ def cal_open(app, i):
 
 
 class CalendarPage(Page):
-    """Jeremy's work calendar (ADR 0005): one scrolling month grid, the cursor's day in the right pane."""
+    """Jeremy's work calendar (ADR 0005): the month at full width, no day pane (FR-CAL-1, FR-CAL-16)."""
     RAIL = "calendar"
     TITLE = f"{ICON['calendar']} calendar"
-    SIDE = f"{ICON['calendar']} day"
 
     def compose(self):
         yield Static(id="calbanner")
+        yield CalHead(id="calhead")
+        yield Static(id="calweekdays")
         yield MonthGrid()
 
     def on_mount(self):
-        self.app.main.query_one("#thread").mount(DayList(id="daylist"))
         self.refresh_data()
 
     def focus_first(self):
         self.query_one(MonthGrid).focus()
 
     def refresh_data(self):
-        grid = self.query_one(MonthGrid)
         p, why = cal.provider(self.app.db), cal.broken(self.app.db)
         banner = self.query_one("#calbanner")
         if p is None:
@@ -7353,14 +7497,7 @@ class CalendarPage(Page):
         else:
             banner.update("")
         banner.display = p is None or bool(why)
-        grid.load()
-        self.day_changed()
-
-    def day_changed(self):
-        grid = self.query_one(MonthGrid)
-        lists = self.app.main.query(DayList)
-        if lists:
-            lists.first().show(grid.cursor, grid.by_day.get(grid.cursor, []))
+        self.query_one(MonthGrid).load()
 
 
 def event_markup(db, e: dict) -> tuple[str, list[str], list[str]]:
@@ -7629,11 +7766,11 @@ class MainScreen(Screen):
         elif isinstance(self.current, PipelinePage) and isinstance(self.focused, BoardColumn):
             if not self.current.move_column(direction) and direction < 0:
                 self.rail.focus()
-        elif isinstance(self.current, CalendarPage):
-            if direction > 0 and not isinstance(self.focused, DayList):
-                self.query_one(DayList).focus()
-            elif direction < 0:
-                self.current.focus_first() if isinstance(self.focused, DayList) else self.rail.focus()
+        elif isinstance(self.current, CalendarPage):  # arrows move the day; tab reaches the rail (FR-CAL-8)
+            if isinstance(self.focused, MonthGrid):
+                self.focused.action_move(direction)
+            else:
+                self.current.focus_first() if direction > 0 else self.rail.focus()
         elif tv is not None and tv.has_focus_within:
             if direction < 0:
                 self.focus_list()

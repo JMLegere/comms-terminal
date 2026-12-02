@@ -91,6 +91,34 @@
    }
   },
   {
+   "name": "calendar.day",
+   "summary": "One local day (YYYY-MM-DD) on an hour axis, for the Calendar's day pane: the untimed `strip`, timed `blocks` with start_min, end_min, lane and lanes (overlaps side by side), and `now_min` on today (calendar.day_layout).",
+   "params": [
+    {
+     "name": "day",
+     "required": true,
+     "schema": {
+      "type": "string"
+     }
+    },
+    {
+     "name": "origin",
+     "required": false,
+     "schema": {
+      "enum": [
+       "view",
+       "panel"
+      ]
+     },
+     "summary": "view or panel; panel when omitted"
+    }
+   ],
+   "result": {
+    "name": "result",
+    "schema": {}
+   }
+  },
+  {
    "name": "calendar.events",
    "summary": "Calendar Events overlapping the local days [start, end), both YYYY-MM-DD, in start order.",
    "params": [
@@ -103,6 +131,34 @@
     },
     {
      "name": "end",
+     "required": true,
+     "schema": {
+      "type": "string"
+     }
+    },
+    {
+     "name": "origin",
+     "required": false,
+     "schema": {
+      "enum": [
+       "view",
+       "panel"
+      ]
+     },
+     "summary": "view or panel; panel when omitted"
+    }
+   ],
+   "result": {
+    "name": "result",
+    "schema": {}
+   }
+  },
+  {
+   "name": "calendar.month",
+   "summary": "The Calendar page for `month` (YYYY-MM): its `banner` as segment lines or null, and `weeks` Monday to Sunday, each cell with `date`, `in_month`, `today` and its `chips` laid out by calendar.month (FR-CAL-1..7).",
+   "params": [
+    {
+     "name": "month",
      "required": true,
      "schema": {
       "type": "string"
@@ -4999,6 +5055,27 @@
       "type": "string"
      }
     },
+    {
+     "name": "origin",
+     "required": false,
+     "schema": {
+      "enum": [
+       "view",
+       "panel"
+      ]
+     },
+     "summary": "view or panel; panel when omitted"
+    }
+   ],
+   "result": {
+    "name": "result",
+    "schema": {}
+   }
+  },
+  {
+   "name": "today.calendar",
+   "summary": "The Today Calendar pane (FR-CAL-10): `next`, the Event the bottom bar calls next (FR-CAL-14) as a chip with `left` minutes, or null; `now`, the Event under way, or null; and `days`, today and tomorrow laid out on an hour axis by calendar.day_layout.",
+   "params": [
     {
      "name": "origin",
      "required": false,

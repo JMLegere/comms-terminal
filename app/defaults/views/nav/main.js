@@ -38,7 +38,7 @@ const SHOW = { threads: ["threads.reload"], pipeline: ["pipeline.show"] };
 const TITLE = { person: "Person", organization: "Organization", connection: "Connection", event: "Event", case: "Case",
   context: "Context connection" };
 const FULL = new Set(Object.keys(TITLE)); // full pages: the list block is hidden (layouts/main.json)
-const NOLIST = new Set([...FULL, "pipeline"]); // pages whose list block is hidden: the focus starts in the detail
+const NOLIST = new Set([...FULL, "pipeline", "calendar"]); // pages whose list block is hidden: the focus starts in the detail
 // Context connections (ADR 0018, FR-13a, FR-13b): no Threads; one fetch each at start says whether each answers
 // (D8), and the Service records it; the rail lists them under context, each with its own read-only page (FR-MOD-16).
 const SOURCES = [["attio", "Attio", "server"], ["tana", "Tana", "layers"], ["linear", "Linear", "list-checks"]];

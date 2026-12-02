@@ -7,9 +7,13 @@ const out = {};
 const make = (View, fields) => Object.assign(Object.create(View.prototype), fields);
 
 if (kase === "join") { // D95: o toasts the link; Ctrl+click opens it
-  const Day = await load("day"), Event = await load("event");
-  state.cal_day = { day: "2026-11-03", items: [{ kind: "event", join_url: "https://meet.example/abc", event: { uid: "u", id: "u" }, line: [] }] };
-  make(Day, { at: 0 }).command("join", cx);
+  const Calendar = await load("calendar"), Event = await load("event");
+  state.page = "calendar";
+  const chip = { kind: "outside", label: null, time: "10:00", title: "Valley View", join_url: "https://meet.example/abc",
+    event: { uid: "u", id: "u", repeats: false }, past: false };
+  const cal = make(Calendar, { cursor: new Date(2026, 10, 3), first: new Date(2026, 10, 1), item: 0,
+    data: { weeks: [[{ date: "2026-11-03", in_month: true, today: false, chips: [chip] }]] } });
+  cal.command("join", cx);
   await make(Event, { page: { available: true, join_url: "https://meet.example/xyz" } }).command("join", cx);
   out.toasts = toasts.splice(0);
   out.opened = ran.splice(0);
@@ -164,11 +168,13 @@ if (kase === "join") { // D95: o toasts the link; Ctrl+click opens it
   out.items = view.items.map((it) => it.header ?? it.key);
   out.when = rows.map(Tasks.ns.whenOf);
   out.footer = texts.filter((x) => /^\d+ due/.test(x));
-} else if (kase === "grid") { // D91: week rows split by month separators
-  const { blocks, dateLine } = (await load("calendar")).ns;
-  const b = blocks(new Date(2026, 9, 26), new Date(2026, 10, 9));
-  out.rows = b.map((x) => x.sep ? `sep ${x.sep.getMonth() + 1}/${x.sep.getDate()}` : x.week.map((d) => (d ? d.getDate() : "-")).join(","));
-  out.lines = [dateLine(new Date(2026, 10, 1), new Date(2026, 10, 3)), dateLine(new Date(2026, 10, 3), new Date(2026, 10, 3))];
+} else if (kase === "grid") { // FR-CAL-2, FR-CAL-8: compact times, date lines, what each chip opens
+  const { clock, dateLine, opens } = (await load("calendar")).ns;
+  out.times = ["10:00", "09:30", "13:30"].map(clock);
+  out.lines = [dateLine(new Date(2026, 11, 1)), dateLine(new Date(2026, 11, 2))];
+  out.opens = [{ label: null, kind: "outside", event: { uid: "u", id: "u" } }, { label: "due", kind: "promise", ref: "p1" },
+    { label: "prep", kind: "prep", event: { uid: "m", id: "m" } }, { label: "wakes", kind: "snooze", ref: "t1" }]
+    .map((c) => opens(c)[2]);
 }
 tasks.length = 0;
 console.log(JSON.stringify(out));

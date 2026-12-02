@@ -215,7 +215,9 @@
     "tab": "calendar.tab",
     "enter": "calendar.enter",
     "escape": "calendar.escape",
-    "o": "day.join"
+    "left": "calendar.prev_day",
+    "right": "calendar.next_day",
+    "o": "calendar.join"
   },
   "rail": {
     "j": "nav.next",
