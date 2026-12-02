@@ -7,7 +7,7 @@
 // A click selects a day or a chip, a double-click opens the chip. Element focus: the selected day (or chip) names
 // itself in the bar.
 import { View, div, svg } from "gpui-kit";
-import { v_flex, h_flex } from "gpui-base";
+import { v_flex, h_flex, h_resizable, resizable_panel } from "gpui-base";
 import { call, nextEvent, nextCommand, theme, shared, setShared, run, toast, focusMain } from "comms";
 
 const pad = (n) => String(n).padStart(2, "0");
@@ -231,7 +231,7 @@ export default class Calendar extends View {
     const KINDNAME = { promise: "Promise due", prep: "Prep", snooze: "Snoozed Thread wakes", task: "Task", draft: "Draft sends",
       enrollment: "Enrollment starts", issue: "Planned Issue" };
     const indexOf = (b) => items.findIndex((c) => (b.event ? c.event?.id === b.event.id : c.ref === b.ref) && c.time === b.time);
-    const HOUR = 44, AXIS = 44, W = 360 - 24 - AXIS - 8; // px per hour; time gutter; block area width
+    const HOUR = 44, AXIS = 44, W = (this.paneW ?? 360) - 24 - AXIS - 8; // px per hour; time gutter; block area width
     const blocks = (day?.blocks ?? []).filter((b) => b.label === null).map((b) => ({ ...b }));
     { // overlapping Events side by side: lane = first free column, lanes = columns in its overlap group
       let group = [], ends = [], groupEnd = -1;
@@ -294,7 +294,7 @@ export default class Calendar extends View {
       .child(div().pt(2).child(icon(c.kind, 14, label(c))))
       .child(div().flex_1().min_w(0).text_color(t.strong ?? t.foreground).child(c.title)); // wraps: the pane shows the whole item
     const meetings = sel.chips.length, todos = (sel.todos ?? []).length;
-    const pane = v_flex().id("daypane").w(360).flex_none().h_full().min_h(0).overflow_y_scroll().border_l(1).border_color(t.border)
+    const pane = v_flex().id("daypane").size_full().min_h(0).overflow_y_scroll().border_l(1).border_color(t.border)
       .px(12).py(14).gap(6).bg(t.background).text_size(13)
       .child(v_flex().px(8).gap(2)
         .child(div().text_size(17).font_semibold().text_color(t.strong ?? t.foreground)
@@ -324,6 +324,10 @@ export default class Calendar extends View {
       .child(v_flex().id("weeks").flex_1().min_h(0).overflow_y_scroll().px(8)
         .children(weeks.map((w, i) => h_flex().id(`w-${i}`).flex_none().w_full().items_stretch().min_h(96).border_b(1).border_color(t.border)
           .children(w.map(dayCell)))));
-    return h_flex().size_full().min_h(0).child(month).child(pane);
+    // the day pane's width drags between 280 and 560 px; the window keeps it across repaints (Jeremy, 2026-12-02)
+    return h_resizable("calendar-split").size_full().min_h(0)
+      .on_resize((sizes, cx) => { this.paneW = sizes[1]; cx.notify(); }) // the hour axis lays blocks out to the pane's width
+      .child(resizable_panel().child(month))
+      .child(resizable_panel().size(360).size_range(280, 560).child(pane));
   }
 }
