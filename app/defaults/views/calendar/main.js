@@ -76,8 +76,14 @@ export default class Calendar extends View {
   loadDay(cx) {
     const want = iso(this.cursor);
     if (this.day?.date === want) return;
-    call("calendar.day", { day: want }).then((d) => { if (iso(this.cursor) === want) { this.day = d; cx.notify(); } })
-      .catch((e) => toast(String(e), "error"));
+    cx.spawn(async (cx) => { // a fresh cx after the await: a captured one is no longer valid
+      try {
+        const d = await call("calendar.day", { day: want });
+        if (iso(this.cursor) === want) { this.day = d; cx.notify(); }
+      } catch (e) {
+        toast(String(e), "error");
+      }
+    });
   }
 
     cell(day = this.cursor) {
@@ -157,13 +163,13 @@ export default class Calendar extends View {
     }
   }
 
-  render(cx) {
+  render() {
     const t = theme();
     const kind = (c) => t[KIND[c.kind]] ?? t.blue, tint = (c) => t[`${KIND[c.kind]}_bg`] ?? t.raised;
     const label = (c) => (c.kind === "promise" || c.kind === "prep" ? t.orange : t.aqua);
     const icon = (k, size, color) => svg(`icons/${ICON[k] ?? "square"}.svg`).size(size).flex_none().text_color(color);
     const cursor = iso(this.cursor);
-    const select = (day, item, ev) => {
+    const select = (day, item, ev, cx) => { // cx from the click handler: render's cx is gone by click time
       setShared("focus", "detail");
       focusMain();
       this.setCursor(parse(day), cx, item);
@@ -183,7 +189,7 @@ export default class Calendar extends View {
         .when(c.past || !cell.in_month, (e) => e.opacity(0.5)).when(c.faded && !c.past && cell.in_month, (e) => e.opacity(0.75))
         .when(on, (e) => e.bg(t.accent).text_color(t.accent_foreground))
         .hover((s) => s.bg(t.hover))
-        .on_click((e) => select(cell.date, n, e))
+        .on_click((e, cx) => select(cell.date, n, e, cx))
         // one run of text, so a wrapped title starts at the chip's edge; two lines at most (rows grow, chips do not)
         .child(div().w_full().min_w(0).max_h(38).overflow_hidden()
           .text_color(on ? t.accent_foreground : c.declined || c.deleted ? t.muted : t.strong ?? t.foreground)
@@ -196,7 +202,7 @@ export default class Calendar extends View {
       // every day keeps a 2px border (the day's own ground) so the selected outline never moves its contents
       return h_flex().id(`d-${cell.date}`).flex_1().min_w(0).items_stretch().border_r(1).border_color(t.border)
         .when(weekend, (e) => e.bg(t.canvas))
-        .on_click(() => select(cell.date, null))
+        .on_click((e, cx) => select(cell.date, null, e, cx))
         .child(v_flex().flex_1().min_w(0).p(2).gap(2).rounded(6).border_2()
         .border_color(on ? t.accent : weekend ? t.canvas : t.background)
         .child(h_flex().h(20).items_center().child(cell.today
@@ -206,7 +212,7 @@ export default class Calendar extends View {
         .when((cell.todos ?? []).length > 0, (e) => e.child(div().id(`t-${cell.date}`).px(6).py(2).rounded(4)
           .text_size(12).text_color(t.aqua).cursor_pointer().hover((s) => s.bg(t.hover))
           .when(!cell.in_month, (x) => x.opacity(0.55))
-          .on_click((ev) => select(cell.date, 0, ev))
+          .on_click((ev, cx) => select(cell.date, 0, ev, cx))
           .when(cell.date === cursor && this.item !== null && this.item < cell.todos.length, (x) => x.bg(t.selected))
           .child(h_flex().gap(8).flex_wrap().children(Object.entries(cell.todos.reduce((m, c) => ({ ...m, [c.kind]: (m[c.kind] ?? 0) + 1 }), {}))
             .map(([k, n]) => h_flex().gap(3).items_center().child(icon(k, 12, label({ kind: k }))).child(`${n}`))))))
@@ -248,7 +254,7 @@ export default class Calendar extends View {
         .text_size(12).bg(on ? t.accent : b.declined ? t.background : tint(b)).border_l(3).border_color(kind(b))
         .when(b.declined, (e) => e.border_1().border_color(kind(b)))
         .when((b.past || b.faded) && !on, (e) => e.opacity(b.past ? 0.55 : 0.8))
-        .on_click((ev) => n >= 0 && select(sel.date, n, ev))
+        .on_click((ev, cx) => n >= 0 && select(sel.date, n, ev, cx))
         .child(h_flex().gap(4).items_start().child(div().pt(2).child(icon(b.kind, 12, on ? t.accent_foreground : kind(b))))
           .child(div().flex_1().min_w(0).font_medium().text_color(on ? t.accent_foreground : b.declined ? t.muted : t.strong ?? t.foreground)
             .when(b.declined, (x) => x.line_through()).child(`${b.unanswered ? "? " : ""}${b.title}`)))
@@ -283,7 +289,7 @@ export default class Calendar extends View {
     };
     const todoRow = (c, n) => h_flex().id(`td-${n}`).gap(8).px(8).py(4).rounded(4).items_start().cursor_pointer()
       .when(this.item === n, (e) => e.bg(t.selected)).hover((x) => x.bg(t.hover))
-      .on_click((ev) => select(sel.date, n, ev))
+      .on_click((ev, cx) => select(sel.date, n, ev, cx))
       .child(div().w(44).flex_none().text_size(12).text_color(t.muted).child(c.time ? clock(c.time) : ""))
       .child(div().pt(2).child(icon(c.kind, 14, label(c))))
       .child(div().flex_1().min_w(0).text_color(t.strong ?? t.foreground).child(c.title)); // wraps: the pane shows the whole item
@@ -305,9 +311,9 @@ export default class Calendar extends View {
       .child(h_flex().h(48).flex_none().px(16).gap(8).items_center().border_b(1).border_color(t.border)
         .child(div().text_size(18).font_semibold().text_color(t.strong ?? t.foreground).mr(8)
           .child(`${MONTHS[this.first.getMonth()]} ${this.first.getFullYear()}`))
-        .child(button("prev", "‹", () => this.command("prev_month", cx)))
-        .child(button("today", "Today", () => this.command("today", cx)))
-        .child(button("next", "›", () => this.command("next_month", cx))))
+        .child(button("prev", "‹", (_e, cx) => this.command("prev_month", cx)))
+        .child(button("today", "Today", (_e, cx) => this.command("today", cx)))
+        .child(button("next", "›", (_e, cx) => this.command("next_month", cx))))
       .when(Boolean(banner), (el) => el.child(v_flex().px(16).py(6).border_b(1).border_color(t.border)
         .children((banner ?? []).map((segs) => h_flex().flex_wrap()
           .children(segs.map(([text, hex, bold]) => div().min_w(0).text_color(color(hex)).when(Boolean(bold), (d) => d.font_semibold()).child(text)))))))
