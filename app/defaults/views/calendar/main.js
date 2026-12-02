@@ -20,8 +20,8 @@ const parse = (s) => { const [y, m, d] = s.split("-").map(Number); return new Da
 const addDays = (d, n) => { const x = new Date(d.getFullYear(), d.getMonth(), d.getDate()); x.setDate(x.getDate() + n); return x; };
 const KIND = { outside: "event_outside", internal: "event_internal", block: "event_block", allday: "event_allday" };
 
-/** 10:00 -> 10, 09:30 -> 9:30: the shortest clear start, as the Console's cal_clock. */
-export const clock = (hhmm) => { const [h, m] = hhmm.split(":"); return m === "00" ? `${Number(h)}` : `${Number(h)}:${m}`; };
+/** 10:00 -> 10h, 09:30 -> 9h30 (Jeremy's format), as the Console's cal_clock. */
+export const clock = (hhmm) => { const [h, m] = hhmm.split(":"); return `${Number(h)}h${m === "00" ? "" : m}`; };
 
 /** A cell's date: "3", or "1 Dec" on a month's first day. */
 export const dateLine = (d) => `${d.getDate()}${d.getDate() === 1 ? ` ${SHORT[d.getMonth()]}` : ""}`;
@@ -74,8 +74,8 @@ export default class Calendar extends View {
     return { date: k, chips: [], todos: [] };
   }
 
-  /** The selected day's items: its Events, then its todos (shown once the day is entered). */
-  items() { const c = this.cell(); return [...c.chips, ...(c.todos ?? [])]; }
+  /** The selected day's items: its todos (listed on top once the day is entered), then its Events. */
+  items() { const c = this.cell(); return [...(c.todos ?? []), ...c.chips]; }
 
   chosen() { return this.item === null ? null : this.items()[this.item] ?? null; }
 
@@ -181,21 +181,23 @@ export default class Calendar extends View {
 
     const dayCell = (cell, col) => {
       const d = parse(cell.date), on = cell.date === cursor, weekend = col >= 5;
-      return v_flex().id(`d-${cell.date}`).flex_1().min_w(0).p(4).gap(2).border_r(1).border_color(t.border)
+      // every day keeps a 2px border (the day's own ground) so the selected outline never moves its contents
+      return h_flex().id(`d-${cell.date}`).flex_1().min_w(0).items_stretch().border_r(1).border_color(t.border)
         .when(weekend, (e) => e.bg(t.canvas))
-        .when(on, (e) => e.border_2().border_color(t.accent).rounded(6))
         .on_click(() => select(cell.date, null))
+        .child(v_flex().flex_1().min_w(0).p(2).gap(2).rounded(6).border_2()
+        .border_color(on ? t.accent : weekend ? t.canvas : t.background)
         .child(h_flex().h(20).items_center().child(cell.today
           ? div().px(6).rounded(10).bg(t.red).text_color(t.accent_foreground).font_semibold().child(dateLine(d))
           : div().px(2).font_semibold().text_color(on ? t.strong ?? t.foreground : cell.in_month ? t.muted : t.dim).child(dateLine(d))))
-        .children(cell.chips.map((c, n) => chip(cell, c, n)))
-        // other items collapse into one "N todos" line until the day is entered (Jeremy, 2026-12-02)
-        .when(open(cell), (e) => e.children((cell.todos ?? []).map((c, n) => chip(cell, c, cell.chips.length + n))))
+        // other items collapse into one "N todos" line on top until the day is entered (Jeremy, 2026-12-02)
         .when(!open(cell) && (cell.todos ?? []).length > 0, (e) => e.child(div().id(`t-${cell.date}`).px(6).py(2).rounded(4)
           .text_size(12).text_color(t.aqua).cursor_pointer().hover((s) => s.bg(t.hover))
           .when(!cell.in_month, (x) => x.opacity(0.55))
-          .on_click((ev) => select(cell.date, cell.chips.length, ev))
-          .child(`${cell.todos.length} todo${cell.todos.length === 1 ? "" : "s"}`)));
+          .on_click((ev) => select(cell.date, 0, ev))
+          .child(`${cell.todos.length} todo${cell.todos.length === 1 ? "" : "s"}`)))
+        .when(open(cell), (e) => e.children((cell.todos ?? []).map((c, n) => chip(cell, c, n))))
+        .children(cell.chips.map((c, n) => chip(cell, c, (cell.todos ?? []).length + n))));
     };
 
     const weeks = this.data.weeks ?? [];
@@ -203,7 +205,35 @@ export default class Calendar extends View {
     const banner = this.data.banner;
     const GREY = { "#928374": "muted", "#a89984": "dim", "#7c6f64": "muted" };
     const color = (hex) => (hex ? t[GREY[hex]] ?? (hex === "#45707a" ? t.blue : hex === "#654735" ? t.foreground : hex) : t.foreground);
-    return v_flex().size_full().min_h(0).bg(t.background).text_size(13)
+    // The selected day in detail, on the right (Jeremy, 2026-12-02): its todos, then its Events with their times,
+    // place, people and join link. A click selects an item, a double-click opens it.
+    const sel = this.cell(), items = this.items(), nTodos = (sel.todos ?? []).length;
+    const when = (c) => (c.time ? `${clock(c.start.slice(11, 16))}–${clock(c.end.slice(11, 16))}` : "all day");
+    const row = (c, n, body) => v_flex().id(`p-${n}`).px(10).py(8).gap(2).rounded(6).cursor_pointer()
+      .when(this.item === n, (e) => e.bg(t.selected).border_l(3).border_color(t.accent))
+      .hover((s) => s.bg(t.hover))
+      .on_click((ev) => select(sel.date, n, ev))
+      .children(body);
+    const section = (title, count) => div().pt(6).text_size(12).font_semibold().text_color(t.muted).child(`${title} · ${count}`);
+    const pane = v_flex().id("daypane").w(340).flex_none().h_full().min_h(0).overflow_y_scroll().border_l(1).border_color(t.border)
+      .p(16).gap(4).bg(t.background).text_size(13)
+      .child(div().text_size(16).font_semibold().text_color(t.strong ?? t.foreground)
+        .child(`${DAYS[this.cursor.getDay()]}, ${MONTHS[this.cursor.getMonth()]} ${this.cursor.getDate()}`))
+      .when(!items.length, (e) => e.child(div().pt(8).text_color(t.muted).child("Nothing on this day.")))
+      .when(nTodos > 0, (e) => e.child(section("Todos", nTodos)).children(sel.todos.map((c, n) => row(c, n, [
+        h_flex().gap(6).child(div().font_semibold().text_color(label(c)).child(c.label))
+          .when(Boolean(c.time), (x) => x.child(div().text_color(t.muted).child(clock(c.time)))),
+        div().max_h(66).overflow_hidden().text_color(t.strong ?? t.foreground).child(c.title)])))) // three lines; enter opens the rest
+      .when(sel.chips.length > 0, (e) => e.child(section("Meetings", sel.chips.length)).children(sel.chips.map((c, k) => row(c, nTodos + k, [
+        h_flex().gap(6).items_center().child(div().w(8).h(8).rounded(4).bg(kind(c))).child(div().text_color(t.muted).child(when(c)))
+          .when(c.declined, (x) => x.child(div().text_color(t.muted).child("declined")))
+          .when(c.unanswered, (x) => x.child(div().text_color(t.orange).child("unanswered"))),
+        div().font_semibold().text_color(c.declined ? t.muted : t.strong ?? t.foreground).when(c.declined, (x) => x.line_through()).child(c.title),
+        ...(c.place || c.people > 1 ? [div().text_size(12).text_color(t.muted)
+          .child([c.place, c.people > 1 ? `${c.people} people` : ""].filter(Boolean).join(" · "))] : []),
+        ...(c.join_url ? [div().id(`j-${k}`).text_size(12).text_color(t.blue).underline().cursor_pointer()
+          .on_click(() => toast(c.join_url, "information", 15)).child("Join link (o)")] : [])]))));
+    const month = v_flex().flex_1().min_w(0).h_full().min_h(0).bg(t.background).text_size(13)
       .child(h_flex().h(48).flex_none().px(16).gap(8).items_center().border_b(1).border_color(t.border)
         .child(div().text_size(18).font_semibold().text_color(t.strong ?? t.foreground).mr(8)
           .child(`${MONTHS[this.first.getMonth()]} ${this.first.getFullYear()}`))
@@ -220,5 +250,6 @@ export default class Calendar extends View {
       .child(v_flex().id("weeks").flex_1().min_h(0).overflow_y_scroll().px(8)
         .children(weeks.map((w, i) => h_flex().id(`w-${i}`).flex_none().w_full().items_stretch().min_h(96).border_b(1).border_color(t.border)
           .children(w.map(dayCell)))));
+    return h_flex().size_full().min_h(0).child(month).child(pane);
   }
 }

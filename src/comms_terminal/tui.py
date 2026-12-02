@@ -7129,9 +7129,9 @@ CAL_CHIP_LINES = 2  # a chip wraps its title onto a second line before it cuts i
 
 
 def cal_clock(hhmm: str) -> str:
-    """10:00 -> 10, 09:30 -> 9:30: the shortest clear start, so more of the title fits."""
+    """10:00 -> 10h, 09:30 -> 9h30 (Jeremy's format): short, so more of the title fits."""
     h, m = hhmm.split(":")
-    return f"{int(h)}" if m == "00" else f"{int(h)}:{m}"
+    return f"{int(h)}h" if m == "00" else f"{int(h)}h{m}"
 
 
 def cal_wrap(text: str, width: int) -> list[str]:
@@ -7201,12 +7201,13 @@ def cal_week(week: list, widths: list[int], cursor: date, item: int | None, next
                  f"b {PALETTE['fg1'] if col == sel else PALETTE['grey0'] if out else PALETTE['grey1']}{on}{under}")
         lines = [cal_span(ground and f"on {ground}", " ") + cal_span(style, num)
                  + cal_span(ground and f"on {ground}", " " * max(0, width - 2 - cell_len(num)))]
-        open_ = col == sel and item is not None  # an entered day lists its todos; otherwise one "N todos" line
-        for n, c in enumerate(cell_items(cell, open_)):
-            lines += cal_chip(c, width - 1, col == sel and item == n, out, bool(hover) and hover == (col, n), ground)
+        open_ = col == sel and item is not None  # an entered day lists its todos; otherwise one "N todos" line on top
         if cell["todos"] and not open_:
-            lines.append(cal_span(f"{PALETTE['aqua']}{' dim' if out else ''}{' b' if hover == (col, len(cell['chips'])) else ''}"
+            lines.append(cal_span(f"{PALETTE['aqua']}{' dim' if out else ''}{' b' if hover == (col, 0) else ''}"
                                   f"{' on ' + ground if ground else ''}", cal_fit(cal_todos(cell), width - 1)))
+        skip = 0 if open_ else len(cell["todos"])  # indexes count every item, todos first
+        for n, c in enumerate(cell_items(cell, open_), skip):
+            lines += cal_chip(c, width - 1, col == sel and item == n, out, bool(hover) and hover == (col, n), ground)
         cells.append(lines)
         grounds.append(ground)
     rows = max(3, max(map(len, cells)))
@@ -7224,18 +7225,25 @@ def cal_todos(cell: dict) -> str:
 
 
 def cell_items(cell: dict, open_: bool) -> list:
-    """What a day's items are: its Events, then its todos once the day is entered."""
-    return cell["chips"] + (cell["todos"] if open_ else [])
+    """What a day's items are: its todos once the day is entered (Jeremy: todos on top), then its Events."""
+    return (cell["todos"] if open_ else []) + cell["chips"]
 
 
 def cal_hit(cell: dict, width: int, y: int, open_: bool = False) -> int | None:
-    """The item under line `y` of a day cell (line 0 is the date), or None; the "N todos" line is the first todo."""
-    line = 1
-    for n, c in enumerate(cell_items(cell, open_)):
+    """The item under line `y` of a day cell (line 0 is the date), or None; the "N todos" line is the first todo.
+    Indexes count every item, todos first, as MonthGrid.items does."""
+    if y < 1:
+        return None
+    line, skip = 1, 0
+    if cell["todos"] and not open_:
+        if y == 1:
+            return 0
+        line, skip = 2, len(cell["todos"])
+    for n, c in enumerate(cell_items(cell, open_), skip):
         line += len(cal_chip(c, width - 1))
         if y < line:
-            return n if y >= 1 else None
-    return len(cell["chips"]) if cell["todos"] and not open_ and y == line else None
+            return n
+    return None
 
 
 class CalWeek(Static):

@@ -1099,7 +1099,7 @@ def calendar_weeks(app):
 
 @then(parsers.parse('times read short, cells read "{a}" and "{b}", and each chip opens where it lives'))
 def calendar_rows(app, a, b):
-    assert app.phase5["times"] == ["10", "9:30", "13:30"]
+    assert app.phase5["times"] == ["10h", "9h30", "13h30"]
     assert app.phase5["lines"] == [a, b]
     assert app.phase5["opens"] == ["nav.push", "nav.jump", "nav.push", None]
 

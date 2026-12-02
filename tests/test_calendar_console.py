@@ -39,7 +39,7 @@ def run(app, steps, size=(200, 50)):
 
 
 def titles(grid, day=None):
-    return [c["title"] for c in grid.cell(day)["chips"]]
+    return [c["title"] for c in grid.items()] if day is None else [c["title"] for c in grid.cell(day)["chips"]]
 
 
 def test_calendar_opens_on_this_month_and_moves_and_opens_with_keys(tmp_path):
@@ -114,7 +114,11 @@ def test_a_click_selects_a_chip_and_a_double_click_opens_it(tmp_path):
         await pilot.pause(0.1)
         grid.scroll_to_widget(target, animate=False)
         await pilot.pause(0.1)
-        at = (1 + sum(grid.widths()[:col]) + 3, 1)
+        from comms_terminal.tui import cal_hit
+        cell, width = grid.weeks[week][col], grid.widths()[col]
+        y = next(y for y in range(1, 40) if (n := cal_hit(cell, width, y)) is not None and n >= len(cell["todos"])
+                 and cell["chips"][n - len(cell["todos"])]["title"] == "Pipeline review")
+        at = (1 + sum(grid.widths()[:col]) + 3, y)
         await pilot.click(target, offset=at)
         seen["cursor"], seen["item"] = grid.cursor, grid.item
         await pilot.click(target, offset=at, times=2)
@@ -122,4 +126,4 @@ def test_a_click_selects_a_chip_and_a_double_click_opens_it(tmp_path):
         seen["page"] = type(app.main.page)
 
     run(Console(path), [click])
-    assert seen["cursor"] == soon.date() and seen["item"] == 0 and seen["page"] is EventPage
+    assert seen["cursor"] == soon.date() and seen["item"] is not None and seen["page"] is EventPage

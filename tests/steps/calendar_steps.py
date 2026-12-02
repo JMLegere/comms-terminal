@@ -277,7 +277,7 @@ async def open_event_page(app, pilot, uid, day=date(2026, 11, 5)):
     await pilot.pause(0.2)
     grid = app.main.query_one(MonthGrid)
     grid.set_cursor(day)
-    chips = grid.cell()["chips"]
+    chips = grid.items()
     grid.set_cursor(day, next(n for n, c in enumerate(chips) if c["event"] and c["event"]["uid"] == uid))
     grid.focus()
     await pilot.press("enter")
