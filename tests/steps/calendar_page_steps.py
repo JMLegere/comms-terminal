@@ -206,16 +206,18 @@ def presses_three(ctx, tmp_path, monkeypatch, a, b, c):
 
 
 def clicker(title, day, times):
-    from comms_terminal.tui import CalWeek
+    from comms_terminal.tui import CalWeek, cal_hit
 
     async def click(app, pilot, grid):
         week = next(n for n, w in enumerate(grid.weeks) if any(c["date"] == day for c in w))
         col = next(n for n, c in enumerate(grid.weeks[week]) if c["date"] == day)
-        row = 1 + next(n for n, c in enumerate(grid.weeks[week][col]["chips"]) if c["title"] == title)
+        cell, width = grid.weeks[week][col], grid.widths()[col]
+        row = next(y for y in range(1, 60) if cal_hit(cell, width, y) is not None
+                   and cell["chips"][cal_hit(cell, width, y)]["title"] == title)
         target = grid.query(CalWeek)[week]
         grid.scroll_to_widget(target, animate=False)
         await pilot.pause(0.1)
-        await pilot.click(target, offset=(sum(grid.widths()[:col]) + 3, row), times=times)
+        await pilot.click(target, offset=(1 + sum(grid.widths()[:col]) + 3, row), times=times)
         await pilot.pause(0.2)
     return click
 

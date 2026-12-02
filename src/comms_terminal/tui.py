@@ -98,10 +98,11 @@ ModalScreen { background: #7c6f64 25%; align: center middle; }
 #main { width: 1fr; }
 #main.split { width: 2fr; }
 #main.split.wide { width: 5fr; }
-#monthgrid { height: 1fr; scrollbar-size-horizontal: 0; }
+#monthgrid { height: 1fr; scrollbar-size-horizontal: 0; scrollbar-size-vertical: 1; }
 .calweek { height: auto; }
 #calbanner { height: auto; }
-#calhead, #calweekdays { height: 1; }
+#calhead { height: 1; }
+#calweekdays { height: 2; }
 #eventscroll { height: 1fr; padding: 1 1; }
 #plscroll { height: 1fr; padding: 1 0 0 0; }
 .plbox { height: auto; border: round #a89984; border-title-align: left; border-title-color: #45707a;
@@ -7124,41 +7125,88 @@ def cal_fit(text: str, width: int) -> str:
     return set_cell_size(set_cell_size(text, width - 1) + "…", width) if cell_len(text) > width else set_cell_size(text, width)
 
 
-def cal_chip(c: dict, width: int, chosen: bool = False, out: bool = False) -> str:
-    """One chip (calendar.chip) on `width` cells: an Event's kind bar and tint, or a non-Event's coloured label
-    (FR-CAL-3); repeats, items over and other months' days faded; declined dashed and struck; `?` unanswered."""
+CAL_CHIP_LINES = 2  # a chip wraps its title onto a second line before it cuts it
+
+
+def cal_clock(hhmm: str) -> str:
+    """10:00 -> 10, 09:30 -> 9:30: the shortest clear start, so more of the title fits."""
+    h, m = hhmm.split(":")
+    return f"{int(h)}" if m == "00" else f"{int(h)}:{m}"
+
+
+def cal_wrap(text: str, width: int) -> list[str]:
+    """`text` on up to CAL_CHIP_LINES lines of `width` cells, the last cut with … if it still does not fit."""
+    lines = textwrap.wrap(text, width, max_lines=CAL_CHIP_LINES, placeholder="…") or [""]
+    return [cal_fit(line, width) for line in lines]
+
+
+def cal_chip(c: dict, width: int, chosen: bool = False, out: bool = False) -> list[str]:
+    """One chip (calendar.chip) as lines of `width` cells: an Event's kind bar and tint, or a non-Event's coloured
+    label (FR-CAL-3); repeats, items over and other months' days faded; declined dashed and struck; `?`
+    unanswered. A long title wraps onto a second line."""
     flags = (" dim" if c["faded"] or c["past"] or out else "") + (" reverse" if chosen else "")
-    when = f"{c['time']} " if c["time"] else ""
+    when = f"{cal_clock(c['time'])} " if c["time"] else ""
     if c["label"] is None:
         colour = PALETTE[CAL_KIND[c["kind"]]]
         bg = "" if c["declined"] else f" on {PALETTE[CAL_KIND[c['kind']] + '_bg']}"
         fg = PALETTE["grey1"] if c["declined"] or c["deleted"] else PALETTE["fg1"]
         strike = " strike" if c["declined"] or c["deleted"] else ""
-        text = cal_fit(f"{when}{'?' if c['unanswered'] else ''}{c['title']}", width - 1)
-        return cal_span(f"{colour}{bg}{flags}", "┆" if c["declined"] else "▌") + cal_span(f"{fg}{bg}{strike}{flags}", text)
-    text = cal_fit(f" {when}{c['label']} {c['title']}", width)
-    head = min(len(f" {when}{c['label']}"), width)
-    return (cal_span(f"{PALETTE[CAL_LABEL.get(c['kind'], 'aqua')]}{flags}", text[:head])
-            + cal_span(f"{PALETTE['fg0']}{flags}", text[head:]))
+        bar = cal_span(f"{colour}{bg}{flags}", "┆" if c["declined"] else "▌")
+        return [bar + cal_span(f"{fg}{bg}{strike}{flags}", line)
+                for line in cal_wrap(f"{when}{'?' if c['unanswered'] else ''}{c['title']}", width - 1)]
+    head = len(f" {when}{c['label']}")
+    lines = cal_wrap(f" {when}{c['label']} {c['title']}", width)
+    label = PALETTE[CAL_LABEL.get(c["kind"], "aqua")]
+    return [cal_span(f"{label}{flags}", lines[0][:head]) + cal_span(f"{PALETTE['fg0']}{flags}", lines[0][head:])] + [
+        cal_span(f"{PALETTE['fg0']}{flags}", line) for line in lines[1:]]
 
 
-def cal_week(week: list, widths: list[int], cursor: date, item: int | None) -> str:
-    """One week row of calendar.month: each day's date and every chip (FR-CAL-11: the row grows to fit)."""
-    rows = max(3, 1 + max(len(cell["chips"]) for cell in week))
-    sep = cal_span(PALETTE["bg5"], "│")
+def cal_rule(widths: list[int], below: int | None, above: int | None) -> str:
+    """The line between two weeks: the selected day's outline closes under it (└─┘) or opens over it (┌─┐)."""
+    out = []
+    for col, w in enumerate(widths):
+        corners = "└┘" if col == below else "┌┐" if col == above else None
+        if corners:
+            out.append(cal_span(f"b {PALETTE['blue']}", corners[0] + "─" * (w - 1) + corners[1]))
+        else:
+            out.append(cal_span(PALETTE["bg5"], ("" if col and (col - 1) in (below, above) else "─") + "─" * (w - 1)))
+    return "".join(out) + ("" if len(widths) - 1 in (below, above) else cal_span(PALETTE["bg5"], "─"))
+
+
+def cal_selected(week: list, cursor: date) -> int | None:
+    return next((n for n, c in enumerate(week) if c["date"] == cursor.isoformat()), None)
+
+
+def cal_week(week: list, widths: list[int], cursor: date, item: int | None, next_week: list | None = None) -> str:
+    """One week row of calendar.month: each day's date and every chip (FR-CAL-11: the row grows to fit), the
+    selected day outlined, and the rule under the week."""
+    sel = cal_selected(week, cursor)
     cells = []
-    for cell, width in zip(week, widths):
+    for col, (cell, width) in enumerate(zip(week, widths)):
         day, out = date.fromisoformat(cell["date"]), not cell["in_month"]
-        on = day == cursor
-        bg = f"on {PALETTE['bg4']}" if on else ""
         num = f"{day.day}" + (f" {day:%b}" if day.day == 1 else "")
         style = (f"b {PALETTE['bg0']} on {PALETTE['red']}" if cell["today"] else
-                 f"b {PALETTE['fg1'] if on else PALETTE['grey0'] if out else PALETTE['grey1']} {bg}".strip())
-        lines = [cal_span(bg, " ") + cal_span(style, num) + cal_span(bg, " " * max(0, width - 2 - cell_len(num))) + sep]
-        lines += [cal_span(bg, " ") + cal_chip(c, width - 2, on and item == n, out) + sep for n, c in enumerate(cell["chips"])]
-        lines += [cal_span(bg, " " * (width - 1)) + sep] * (rows - len(lines))
+                 f"b {PALETTE['fg1'] if col == sel else PALETTE['grey0'] if out else PALETTE['grey1']}")
+        lines = [" " + cal_span(style, num) + " " * max(0, width - 2 - cell_len(num))]
+        for n, c in enumerate(cell["chips"]):
+            lines += cal_chip(c, width - 1, col == sel and item == n, out)
         cells.append(lines)
-    return "\n".join("".join(row) for row in zip(*cells)) + "\n" + cal_span(PALETTE["bg5"], "─" * sum(widths))
+    rows = max(3, max(map(len, cells)))
+    edge = lambda k: cal_span(f"b {PALETTE['blue']}" if sel is not None and k in (sel, sel + 1) else PALETTE["bg5"], "│")  # noqa: E731
+    body = "\n".join(edge(0) + "".join(
+        (lines[r] if r < len(lines) else " " * (w - 1)) + edge(k + 1) for k, (lines, w) in enumerate(zip(cells, widths)))
+        for r in range(rows))
+    return body + "\n" + cal_rule(widths, sel, cal_selected(next_week, cursor) if next_week else None)
+
+
+def cal_hit(cell: dict, width: int, y: int) -> int | None:
+    """The chip under line `y` of a day cell (line 0 is the date), or None."""
+    line = 1
+    for n, c in enumerate(cell["chips"]):
+        line += len(cal_chip(c, width - 1))
+        if y < line:
+            return n if y >= 1 else None
+    return None
 
 
 class CalWeek(Static):
@@ -7170,8 +7218,8 @@ class CalWeek(Static):
 
     def on_click(self, event):
         grid = self.parent
-        edges = list(accumulate(grid.widths()))
-        grid.click(self.n, next((n for n, e in enumerate(edges) if event.x < e), 6), event.y - 1, event.chain)
+        edges = list(accumulate(grid.widths(), initial=1))[1:]
+        grid.click(self.n, next((n for n, e in enumerate(edges) if event.x < e), 6), event.y, event.chain)
 
 
 class CalHead(Static):
@@ -7211,8 +7259,8 @@ class MonthGrid(VerticalScroll, can_focus=True):
         self.draw()
 
     def widths(self) -> list[int]:
-        """Seven day widths filling the page (FR-CAL-1); the remainder goes to the first days."""
-        base, extra = divmod(max(56, self.size.width), 7)
+        """Seven day widths (each with its right border) filling the page after the left border (FR-CAL-1)."""
+        base, extra = divmod(max(56, self.scrollable_content_region.width - 1), 7)  # inside the scrollbar
         return [base + (n < extra) for n in range(7)]
 
     def load(self):
@@ -7231,10 +7279,12 @@ class MonthGrid(VerticalScroll, can_focus=True):
         page.query_one("#calhead").update(
             f"[b {PALETTE['blue']}][@click=prev] ‹ [/]{self.first:%B %Y}[@click=next] › [/][/]"
             f"  [{PALETTE['grey1']}][@click=today]t today[/][/]")
-        page.query_one("#calweekdays").update(cal_span(PALETTE["grey1"], "".join(
-            cal_fit(f" {d}", w) for d, w in zip(("Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"), widths))))
-        for widget, week in zip(self.children, self.weeks):
-            widget.update(cal_week(week, widths, self.cursor, self.item))
+        page.query_one("#calweekdays").update(cal_span(PALETTE["grey1"], " " + "".join(
+            cal_fit(f" {d}", w) for d, w in zip(("Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"), widths)))
+            + "\n" + cal_rule(widths, None, cal_selected(self.weeks[0], self.cursor) if self.weeks else None))
+        for n, (widget, week) in enumerate(zip(self.children, self.weeks)):
+            nxt = self.weeks[n + 1] if n + 1 < len(self.weeks) else None
+            widget.update(cal_week(week, widths, self.cursor, self.item, nxt))
 
     def cell(self, day: date | None = None) -> dict:
         key = (day or self.cursor).isoformat()
@@ -7255,9 +7305,9 @@ class MonthGrid(VerticalScroll, can_focus=True):
         if week is not None:
             self.scroll_to_widget(self.children[week], animate=False)
 
-    def click(self, week: int, col: int, row: int, chain: int):
+    def click(self, week: int, col: int, y: int, chain: int):
         cell = self.weeks[week][min(col, 6)]
-        item = row if 0 <= row < len(cell["chips"]) else None
+        item = cal_hit(cell, self.widths()[min(col, 6)], y)
         self.focus()
         self.set_cursor(date.fromisoformat(cell["date"]), item)
         if item is not None and chain >= 2:

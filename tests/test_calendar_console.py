@@ -114,7 +114,7 @@ def test_a_click_selects_a_chip_and_a_double_click_opens_it(tmp_path):
         await pilot.pause(0.1)
         grid.scroll_to_widget(target, animate=False)
         await pilot.pause(0.1)
-        at = (sum(grid.widths()[:col]) + 3, 1)
+        at = (1 + sum(grid.widths()[:col]) + 3, 1)
         await pilot.click(target, offset=at)
         seen["cursor"], seen["item"] = grid.cursor, grid.item
         await pilot.click(target, offset=at, times=2)
