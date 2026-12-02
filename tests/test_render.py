@@ -208,3 +208,34 @@ def test_safe_html_inlines_cid_images_and_fetches_remote_ones_only_on_request():
     loaded = render.safe_html(raw, fetch=lambda url: asked.append(url) or "data:image/png;base64,QQ==")
     assert asked == ["https://t.example/p.png"] and 'src="data:image/png;base64,QQ=="' in loaded["html"]
     assert render.safe_html(b"Content-Type: text/plain\r\n\r\nhi") is None
+
+
+SIGNED = ("Good morning,\n\nPlease find attached our Statement of Account, which we trust you will find in order.\n"
+          "Thank you,\nAna\n\n\n[Acme Law]\nAna Ruiz\nLegal Assistant\nAcme Law\n\ntel +1 (506) 555 0100\n\n"
+          "Suite 600\n570 Queen Street\nFredericton, NB\n\nNotice This communication, including any attachments, is "
+          "confidential and may be protected by solicitor/client privilege. It is intended only for the person or "
+          "persons to whom it is addressed.\n\nAvis Les informations contenues dans ce courriel sont confidentielles.")
+
+
+def test_signature_and_confidentiality_notice_fold_after_the_sign_off():
+    b = render.from_text(SIGNED)
+    assert shown(b).endswith("Thank you,\nAna")
+    assert "Legal Assistant" in render.plain(b.trimmed) and "Avis" in render.plain(b.trimmed)
+
+
+@pytest.mark.parametrize("text", [
+    "Thanks!\n\nI looked at the numbers and the second invoice is wrong. " + "It double counts the July visit. " * 8,
+    "Hi Ana,\n\nThanks,\n\nJeremy",  # nothing after the name
+    "Thanks for the update.\nCan we meet Friday?\nJ",  # a sentence, not a sign-off
+])
+def test_text_that_is_not_a_signature_stays(text):
+    b = render.from_text(text)
+    assert shown(b) == render.plain(render.text_markup(text)).strip() and not b.trimmed
+
+
+def test_a_short_signature_block_folds_and_the_app_gets_compact_text_without_a_reply():
+    b = render.from_text("Hi Jeremy,\n\nFriday works.\n\nBest,\nAna\nPartner, Acme\n+1 902 555 0100\nacme.com")
+    assert shown(b).endswith("Best,\nAna") and "Partner" in render.plain(b.trimmed)
+    html = "<p>Friday works.</p><p>Best,<br>Ana<br>Partner, Acme<br>+1 902 555 0100</p>"
+    assert render.safe_html(html_mail(html))["compact"] == "Friday works.\n\nBest,\nAna"
+    assert render.safe_html(html_mail("<p>Friday works.</p>"))["compact"] is None

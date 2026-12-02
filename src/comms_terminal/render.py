@@ -174,11 +174,42 @@ def split_footer(markup: str) -> tuple[str, str]:
     return markup, ""
 
 
+SIGNOFF = re.compile(r"^(many |big )?(thanks|thank you|thx|cheers|best|all the best|best wishes|(best |kind |warm |warmest )?"
+                     r"regards|sincerely|talk soon|merci( beaucoup)?|cordialement|bien à vous|salutations)[\s,.!]*$", re.I)
+NOTICE = re.compile(r"\bconfidential|intended (only|solely) for|if you (have )?received this|privileged|"
+                    r"\bconfidentiel|ce courriel|destinataire", re.I)
+NAME = re.compile(r"^[^\d@/:]{1,40}$")
+
+
+def split_signature(markup: str) -> tuple[str, str]:
+    """Fold a signature: after the last sign-off line ("Thanks," "Best," "Merci,") and the name under it, fold the
+    rest when it reads as a signature (a few short lines: title, phone, address) or holds a confidentiality notice.
+    The sign-off and the name stay."""
+    lines = markup.split("\n")
+    texts = [plain(ln).strip() for ln in lines]
+    for i in range(len(texts) - 2, 0, -1):
+        if not SIGNOFF.match(texts[i]) or not any(texts[:i]):
+            continue
+        cut = i + 1
+        name = cut + (cut < len(texts) and not texts[cut])  # one blank line may sit between
+        if name < len(texts) and texts[name] and NAME.match(texts[name]) and len(texts[name].split()) <= 5:
+            cut = name + 1  # the name signed under it
+        rest = [t for t in texts[cut:] if t]
+        if not rest:
+            return markup, ""
+        if NOTICE.search(" ".join(rest)) or (len(rest) <= 15 and all(len(t) <= 80 for t in rest)):
+            return "\n".join(lines[:cut]).rstrip(), "\n".join(lines[cut:]).strip()
+        return markup, ""
+    return markup, ""
+
+
 def finish(markup: str, trimmed: str, forward: bool, *, quote_only: bool = False) -> tuple[str, str]:
     markup, trimmed = open_brackets(markup), open_brackets(trimmed)
     markup = re.sub(r"\n{3,}", "\n\n", markup).strip()
     markup, quote = split_quote(markup, forward, quote_only=quote_only)
     markup, footer = (markup, "") if quote_only else split_footer(markup)
+    markup, signature = split_signature(markup) if not forward else (markup, "")
+    footer = "\n\n".join(p for p in (signature.strip(), footer.strip()) if p)
     rest = "\n\n".join(p for p in (footer.strip(), quote.strip(), trimmed.strip()) if p)
     if not markup.strip() and rest:  # nothing new to say: show it all rather than a bare •••
         return rest, ""
@@ -709,7 +740,8 @@ def clean_html(html: str, cids: dict[str, str] | None = None, fetch=None) -> tup
 
 
 def safe_html(raw: bytes, fetch=None) -> dict | None:
-    """Safe full HTML for the App, with compact text only when a reply has earlier history."""
+    """Safe full HTML for the App, with compact text when there is something to fold: a reply's earlier history, or
+    a signature or confidentiality notice (split_signature)."""
     msg = message_from_bytes(raw, policy=policy.default)
     part = msg.get_body(preferencelist=("html",))
     if part is None:
@@ -724,8 +756,7 @@ def safe_html(raw: bytes, fetch=None) -> dict | None:
     html, removed = clean_html(source, cids, fetch)
     subject = str(msg.get("Subject", ""))
     compact = None
-    reply = msg.get("In-Reply-To") or msg.get("References") or re.match(r"\s*re\s*:", subject, re.I)
-    if reply and not FORWARD_SUBJECT.match(subject):
+    if not FORWARD_SUBJECT.match(subject):
         try:
             shown, trimmed = html_body(source, quote_only=True)
             text = plain(shown).strip()
