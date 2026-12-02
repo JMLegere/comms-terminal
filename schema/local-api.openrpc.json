@@ -91,6 +91,34 @@
    }
   },
   {
+   "name": "calendar.day",
+   "summary": "One local day (YYYY-MM-DD) on an hour axis, for the Calendar's day pane: the untimed `strip`, timed `blocks` with start_min, end_min, lane and lanes (overlaps side by side), and `now_min` on today (calendar.day_layout).",
+   "params": [
+    {
+     "name": "day",
+     "required": true,
+     "schema": {
+      "type": "string"
+     }
+    },
+    {
+     "name": "origin",
+     "required": false,
+     "schema": {
+      "enum": [
+       "view",
+       "panel"
+      ]
+     },
+     "summary": "view or panel; panel when omitted"
+    }
+   ],
+   "result": {
+    "name": "result",
+    "schema": {}
+   }
+  },
+  {
    "name": "calendar.events",
    "summary": "Calendar Events overlapping the local days [start, end), both YYYY-MM-DD, in start order.",
    "params": [

@@ -533,6 +533,14 @@ def _calendar_month(core, db, month):
             "weeks": calendar.month(db, date.fromisoformat(month + "-01"))}
 
 
+@query("calendar.day", day="string")
+def _calendar_day(core, db, day):
+    """One local day (YYYY-MM-DD) on an hour axis, for the Calendar's day pane: the untimed `strip`, timed `blocks`
+    with start_min, end_min, lane and lanes (overlaps side by side), and `now_min` on today (calendar.day_layout)."""
+    from datetime import date
+    return calendar.day_layout(db, date.fromisoformat(day))
+
+
 @query("today.calendar")
 def _today_calendar(core, db):
     """The Today Calendar pane (FR-CAL-10): `next`, the Event the bottom bar calls next (FR-CAL-14) as a chip with

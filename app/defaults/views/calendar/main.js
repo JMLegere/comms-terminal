@@ -6,7 +6,7 @@
 // month; t today. Enter steps into the day so ↑/↓ pick its items, Enter opens one and esc steps back out; o joins.
 // A click selects a day or a chip, a double-click opens the chip. Element focus: the selected day (or chip) names
 // itself in the bar.
-import { View, div } from "gpui-kit";
+import { View, div, svg } from "gpui-kit";
 import { v_flex, h_flex } from "gpui-base";
 import { call, nextEvent, nextCommand, theme, shared, setShared, run, toast, focusMain } from "comms";
 
@@ -19,6 +19,9 @@ export const iso = (d) => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.g
 const parse = (s) => { const [y, m, d] = s.split("-").map(Number); return new Date(y, m - 1, d); };
 const addDays = (d, n) => { const x = new Date(d.getFullYear(), d.getMonth(), d.getDate()); x.setDate(x.getDate() + n); return x; };
 const KIND = { outside: "event_outside", internal: "event_internal", block: "event_block", allday: "event_allday" };
+// Each entity type's gutter icon (Jeremy, 2026-12-02), the same as its page's rail icon where it has one.
+export const ICON = { outside: "users", internal: "users", block: "hourglass", allday: "calendar-days", promise: "handshake",
+  prep: "file-text", snooze: "clock", task: "list-checks", draft: "square-pen", enrollment: "workflow", issue: "layers" };
 
 /** 10:00 -> 10h, 09:30 -> 9h30 (Jeremy's format), as the Console's cal_clock. */
 export const clock = (hhmm) => { const [h, m] = hhmm.split(":"); return `${Number(h)}h${m === "00" ? "" : m}`; };
@@ -60,6 +63,7 @@ export default class Calendar extends View {
         if (month !== `${this.first.getFullYear()}-${pad(this.first.getMonth() + 1)}`) return; // paged on meanwhile
         this.data = data;
         this.error = null;
+        this.loadDay(cx);
         this.target();
       } catch (e) {
         this.error = String(e);
@@ -68,7 +72,15 @@ export default class Calendar extends View {
     });
   }
 
-  cell(day = this.cursor) {
+  /** The selected day on an hour axis (calendar.day) for the day pane. */
+  loadDay(cx) {
+    const want = iso(this.cursor);
+    if (this.day?.date === want) return;
+    call("calendar.day", { day: want }).then((d) => { if (iso(this.cursor) === want) { this.day = d; cx.notify(); } })
+      .catch((e) => toast(String(e), "error"));
+  }
+
+    cell(day = this.cursor) {
     const k = iso(day);
     for (const w of this.data.weeks ?? []) for (const c of w) if (c.date === k) return c;
     return { date: k, chips: [], todos: [] };
@@ -96,7 +108,7 @@ export default class Calendar extends View {
     if (day.getFullYear() !== this.first.getFullYear() || day.getMonth() !== this.first.getMonth()) {
       this.first = new Date(day.getFullYear(), day.getMonth(), 1); // a day of another month shows that month (AS-CAL-4)
       this.load(cx);
-    }
+    } else this.loadDay(cx);
     this.target();
     cx.notify();
   }
@@ -149,8 +161,8 @@ export default class Calendar extends View {
     const t = theme();
     const kind = (c) => t[KIND[c.kind]] ?? t.blue, tint = (c) => t[`${KIND[c.kind]}_bg`] ?? t.raised;
     const label = (c) => (c.kind === "promise" || c.kind === "prep" ? t.orange : t.aqua);
+    const icon = (k, size, color) => svg(`icons/${ICON[k] ?? "square"}.svg`).size(size).flex_none().text_color(color);
     const cursor = iso(this.cursor);
-    const open = (cell) => cell.date === cursor && this.item !== null; // an entered day lists its todos
     const select = (day, item, ev) => {
       setShared("focus", "detail");
       focusMain();
@@ -191,12 +203,13 @@ export default class Calendar extends View {
           ? div().px(6).rounded(10).bg(t.red).text_color(t.accent_foreground).font_semibold().child(dateLine(d))
           : div().px(2).font_semibold().text_color(on ? t.strong ?? t.foreground : cell.in_month ? t.muted : t.dim).child(dateLine(d))))
         // other items collapse into one "N todos" line on top until the day is entered (Jeremy, 2026-12-02)
-        .when(!open(cell) && (cell.todos ?? []).length > 0, (e) => e.child(div().id(`t-${cell.date}`).px(6).py(2).rounded(4)
+        .when((cell.todos ?? []).length > 0, (e) => e.child(div().id(`t-${cell.date}`).px(6).py(2).rounded(4)
           .text_size(12).text_color(t.aqua).cursor_pointer().hover((s) => s.bg(t.hover))
           .when(!cell.in_month, (x) => x.opacity(0.55))
           .on_click((ev) => select(cell.date, 0, ev))
-          .child(`${cell.todos.length} todo${cell.todos.length === 1 ? "" : "s"}`)))
-        .when(open(cell), (e) => e.children((cell.todos ?? []).map((c, n) => chip(cell, c, n))))
+          .when(cell.date === cursor && this.item !== null && this.item < cell.todos.length, (x) => x.bg(t.selected))
+          .child(h_flex().gap(8).flex_wrap().children(Object.entries(cell.todos.reduce((m, c) => ({ ...m, [c.kind]: (m[c.kind] ?? 0) + 1 }), {}))
+            .map(([k, n]) => h_flex().gap(3).items_center().child(icon(k, 12, label({ kind: k }))).child(`${n}`))))))
         .children(cell.chips.map((c, n) => chip(cell, c, (cell.todos ?? []).length + n))));
     };
 
@@ -205,34 +218,89 @@ export default class Calendar extends View {
     const banner = this.data.banner;
     const GREY = { "#928374": "muted", "#a89984": "dim", "#7c6f64": "muted" };
     const color = (hex) => (hex ? t[GREY[hex]] ?? (hex === "#45707a" ? t.blue : hex === "#654735" ? t.foreground : hex) : t.foreground);
-    // The selected day in detail, on the right (Jeremy, 2026-12-02): its todos, then its Events with their times,
-    // place, people and join link. A click selects an item, a double-click opens it.
-    const sel = this.cell(), items = this.items(), nTodos = (sel.todos ?? []).length;
-    const when = (c) => (c.time ? `${clock(c.start.slice(11, 16))}–${clock(c.end.slice(11, 16))}` : "all day");
-    const row = (c, n, body) => v_flex().id(`p-${n}`).px(10).py(8).gap(2).rounded(6).cursor_pointer()
-      .when(this.item === n, (e) => e.bg(t.selected).border_l(3).border_color(t.accent))
-      .hover((s) => s.bg(t.hover))
+    // The selected day in detail, on the right (Jeremy, 2026-12-02), as Cron's day view: the day's Events on an hour
+    // axis (overlaps side by side, a now line on today), all-day Events above it, and the selected item's details
+    // underneath, then the day's todos. A click on a block or row selects it, a double-click opens it.
+    const sel = this.cell(), items = this.items(), day = this.day?.date === sel.date ? this.day : null;
+    const KINDNAME = { promise: "Promise due", prep: "Prep", snooze: "Snoozed Thread wakes", task: "Task", draft: "Draft sends",
+      enrollment: "Enrollment starts", issue: "Planned Issue" };
+    const indexOf = (b) => items.findIndex((c) => (b.event ? c.event?.id === b.event.id : c.ref === b.ref) && c.time === b.time);
+    const HOUR = 44, AXIS = 44, W = 360 - 24 - AXIS - 8; // px per hour; time gutter; block area width
+    const blocks = (day?.blocks ?? []).filter((b) => b.label === null).map((b) => ({ ...b }));
+    { // overlapping Events side by side: lane = first free column, lanes = columns in its overlap group
+      let group = [], ends = [], groupEnd = -1;
+      const close = () => group.forEach((g) => { g.lanes = ends.length; });
+      for (const b of blocks.sort((a, c) => a.start_min - c.start_min || c.end_min - a.end_min)) {
+        if (b.start_min >= groupEnd) { close(); group = []; ends = []; }
+        let lane = ends.findIndex((e) => e <= b.start_min);
+        if (lane < 0) { lane = ends.length; ends.push(0); }
+        ends[lane] = b.end_min; b.lane = lane; group.push(b); groupEnd = Math.max(groupEnd, b.end_min);
+      }
+      close();
+    }
+    const first = Math.min(8, ...blocks.map((b) => Math.floor(b.start_min / 60)));
+    const last = Math.max(20, ...blocks.map((b) => Math.ceil(b.end_min / 60)));
+    const y = (min) => ((min / 60) - first) * HOUR;
+    const block = (b) => {
+      const n = indexOf(b), on = n >= 0 && n === this.item, w = W / b.lanes;
+      return v_flex().id(`b-${b.start_min}-${b.lane}-${n}`).absolute().top(y(b.start_min) + 1).left(AXIS + b.lane * w)
+        .w(w - 3).h(Math.max(18, y(b.end_min) - y(b.start_min) - 2)).overflow_hidden().rounded(4).px(6).py(2).cursor_pointer()
+        .text_size(12).bg(on ? t.accent : b.declined ? t.background : tint(b)).border_l(3).border_color(kind(b))
+        .when(b.declined, (e) => e.border_1().border_color(kind(b)))
+        .when((b.past || b.faded) && !on, (e) => e.opacity(b.past ? 0.55 : 0.8))
+        .on_click((ev) => n >= 0 && select(sel.date, n, ev))
+        .child(h_flex().gap(4).items_start().child(div().pt(2).child(icon(b.kind, 12, on ? t.accent_foreground : kind(b))))
+          .child(div().flex_1().min_w(0).font_medium().text_color(on ? t.accent_foreground : b.declined ? t.muted : t.strong ?? t.foreground)
+            .when(b.declined, (x) => x.line_through()).child(`${b.unanswered ? "? " : ""}${b.title}`)))
+        .when(b.end_min - b.start_min >= 45, (e) => e.child(div().text_color(on ? t.accent_foreground : t.muted)
+          .child(`${clock(b.start.slice(11, 16))} to ${clock(b.end.slice(11, 16))}`)));
+    };
+    const hours = Array.from({ length: last - first }, (_, i) => first + i);
+    const axis = div().id("axis").relative().w_full().h((last - first) * HOUR).flex_none()
+      .children(hours.map((h) => h_flex().absolute().top((h - first) * HOUR).left(0).w_full().items_start()
+        .child(div().w(AXIS).pr(6).text_size(11).text_color(t.muted).child(`${h}h`))
+        .child(div().flex_1().h(1).bg(t.border))))
+      .children(blocks.map(block))
+      .when(day?.now_min != null && day.now_min >= first * 60 && day.now_min <= last * 60, (e) => e.child(
+        h_flex().absolute().top(y(day.now_min)).left(AXIS - 6).w(W + 6).items_center()
+          .child(div().w(8).h(8).rounded(4).bg(t.red)).child(div().flex_1().h(2).bg(t.red))));
+    const allday = (day?.strip ?? []).filter((c) => c.label === null);
+    const shown = this.chosen() ?? sel.chips.find((c) => !c.past && c.time) ?? sel.chips[0] ?? null;
+    const detail = (c) => {
+      const ev = c.label === null;
+      const line = (k, v) => (v ? [h_flex().gap(8).child(div().w(64).flex_none().text_color(t.muted).child(k)).child(div().flex_1().min_w(0).child(v))] : []);
+      return v_flex().gap(4).px(8).py(10).border_t(1).border_color(t.border)
+        .child(h_flex().gap(6).items_center().child(icon(c.kind, 14, ev ? kind(c) : label(c)))
+          .child(div().text_size(12).text_color(t.muted).child(ev ? { outside: "Outside meeting", internal: "Internal meeting", block: "Block", allday: "All day" }[c.kind] : KINDNAME[c.kind] ?? c.label)))
+        .child(div().text_size(15).font_semibold().text_color(t.strong ?? t.foreground).child(c.title))
+        .children(line("When", c.time ? (ev ? `${clock(c.start.slice(11, 16))} to ${clock(c.end.slice(11, 16))}` : clock(c.time)) : "All day"))
+        .children(line("Answer", c.declined ? "Declined" : c.unanswered ? "Not answered yet" : ""))
+        .children(line("Where", c.place))
+        .children(line("People", c.people > 1 ? `${c.people}` : ""))
+        .when(Boolean(c.join_url), (e) => e.child(div().id("join").mt(4).px(10).py(4).rounded(6).bg(t.raised).text_color(t.blue)
+          .cursor_pointer().hover((x) => x.bg(t.hover)).on_click(() => toast(c.join_url, "information", 15)).child("Join (o)")))
+        .child(div().mt(2).text_size(12).text_color(t.muted).child("Enter or double-click opens it"));
+    };
+    const todoRow = (c, n) => h_flex().id(`td-${n}`).gap(8).px(8).py(4).rounded(4).cursor_pointer()
+      .when(this.item === n, (e) => e.bg(t.selected)).hover((x) => x.bg(t.hover))
       .on_click((ev) => select(sel.date, n, ev))
-      .children(body);
-    const section = (title, count) => div().pt(6).text_size(12).font_semibold().text_color(t.muted).child(`${title} · ${count}`);
-    const pane = v_flex().id("daypane").w(340).flex_none().h_full().min_h(0).overflow_y_scroll().border_l(1).border_color(t.border)
-      .p(16).gap(4).bg(t.background).text_size(13)
-      .child(div().text_size(16).font_semibold().text_color(t.strong ?? t.foreground)
-        .child(`${DAYS[this.cursor.getDay()]}, ${MONTHS[this.cursor.getMonth()]} ${this.cursor.getDate()}`))
-      .when(!items.length, (e) => e.child(div().pt(8).text_color(t.muted).child("Nothing on this day.")))
-      .when(nTodos > 0, (e) => e.child(section("Todos", nTodos)).children(sel.todos.map((c, n) => row(c, n, [
-        h_flex().gap(6).child(div().font_semibold().text_color(label(c)).child(c.label))
-          .when(Boolean(c.time), (x) => x.child(div().text_color(t.muted).child(clock(c.time)))),
-        div().max_h(66).overflow_hidden().text_color(t.strong ?? t.foreground).child(c.title)])))) // three lines; enter opens the rest
-      .when(sel.chips.length > 0, (e) => e.child(section("Meetings", sel.chips.length)).children(sel.chips.map((c, k) => row(c, nTodos + k, [
-        h_flex().gap(6).items_center().child(div().w(8).h(8).rounded(4).bg(kind(c))).child(div().text_color(t.muted).child(when(c)))
-          .when(c.declined, (x) => x.child(div().text_color(t.muted).child("declined")))
-          .when(c.unanswered, (x) => x.child(div().text_color(t.orange).child("unanswered"))),
-        div().font_semibold().text_color(c.declined ? t.muted : t.strong ?? t.foreground).when(c.declined, (x) => x.line_through()).child(c.title),
-        ...(c.place || c.people > 1 ? [div().text_size(12).text_color(t.muted)
-          .child([c.place, c.people > 1 ? `${c.people} people` : ""].filter(Boolean).join(" · "))] : []),
-        ...(c.join_url ? [div().id(`j-${k}`).text_size(12).text_color(t.blue).underline().cursor_pointer()
-          .on_click(() => toast(c.join_url, "information", 15)).child("Join link (o)")] : [])]))));
+      .child(div().w(44).flex_none().text_size(12).text_color(t.muted).child(c.time ? clock(c.time) : ""))
+      .child(icon(c.kind, 14, label(c)))
+      .child(div().flex_1().min_w(0).truncate().child(c.title));
+    const meetings = sel.chips.length, todos = (sel.todos ?? []).length;
+    const pane = v_flex().id("daypane").w(360).flex_none().h_full().min_h(0).overflow_y_scroll().border_l(1).border_color(t.border)
+      .px(12).py(14).gap(6).bg(t.background).text_size(13)
+      .child(v_flex().px(8).gap(2)
+        .child(div().text_size(17).font_semibold().text_color(t.strong ?? t.foreground)
+          .child(`${DAYS[this.cursor.getDay()]}, ${MONTHS[this.cursor.getMonth()]} ${this.cursor.getDate()}`))
+        .child(div().text_size(12).text_color(t.muted)
+          .child([meetings ? `${meetings} meeting${meetings === 1 ? "" : "s"}` : "", todos ? `${todos} todo${todos === 1 ? "" : "s"}` : ""]
+            .filter(Boolean).join(" and ") || "Nothing on this day")))
+      .children(allday.map((c) => div().mx(8).px(6).py(2).rounded(4).bg(tint(c)).border_l(3).border_color(kind(c)).text_size(12).child(c.title)))
+      .child(axis)
+      .when(Boolean(shown), (e) => e.child(detail(shown)))
+      .when(todos > 0, (e) => e.child(div().px(8).pt(6).text_size(12).font_semibold().text_color(t.muted).child("Todos"))
+        .children(sel.todos.map((c, n) => todoRow(c, n))));
     const month = v_flex().flex_1().min_w(0).h_full().min_h(0).bg(t.background).text_size(13)
       .child(h_flex().h(48).flex_none().px(16).gap(8).items_center().border_b(1).border_color(t.border)
         .child(div().text_size(18).font_semibold().text_color(t.strong ?? t.foreground).mr(8)
