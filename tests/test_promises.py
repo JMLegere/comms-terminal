@@ -270,10 +270,11 @@ def test_calendar_cites_only_the_exact_stored_recurring_override(db, capsys):
     calendar.sync(db, master.split("END:VCALENDAR")[0] + moved[moved.index("BEGIN:VEVENT"):])
     cli(db, "events", "--from", "2026-11-19", "--to", "2026-11-27", "--json")
     override, generated = map(json.loads, capsys.readouterr().out.splitlines())
-    assert override["start"] == "2026-11-20T19:00:00+00:00"
+    assert datetime.fromisoformat(override["start"]) == datetime(2026, 11, 20, 19, tzinfo=timezone.utc)  # local offset (FR-CAL-12)
     assert not generated.get("promise_origin")
     cli(db, "promise", pid, "--work-log", "Invite moved", "--origin", override["promise_origin"])
-    assert promises.promise(db, pid)["history"][-1]["detail"]["calendar"]["start"] == override["start"]
+    cited = promises.promise(db, pid)["history"][-1]["detail"]["calendar"]["start"]
+    assert datetime.fromisoformat(cited) == datetime.fromisoformat(override["start"])  # the same instant
     calendar.sync(db, master)  # reverting the override leaves the generated occurrence, not fresh evidence
     with pytest.raises(SystemExit, match="Calendar Origin"):
         cli(db, "promise", pid, "--fulfil", "--origin", override["promise_origin"])
