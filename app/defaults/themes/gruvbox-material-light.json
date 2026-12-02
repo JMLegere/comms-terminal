@@ -32,5 +32,13 @@
   "status_reply_draft": "#4c7a5d",
   "status_waiting": "#928374",
   "status_done": "#6c782e",
-  "status_ignored": "#a89984"
+  "status_ignored": "#a89984",
+  "event_outside": "#45707a",
+  "event_outside_bg": "#d5dac4",
+  "event_internal": "#945e80",
+  "event_internal_bg": "#e5d7c6",
+  "event_block": "#b47109",
+  "event_block_bg": "#ebdbae",
+  "event_allday": "#6c782e",
+  "event_allday_bg": "#dddcb5"
 }

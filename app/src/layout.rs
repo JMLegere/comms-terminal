@@ -128,8 +128,9 @@ mod tests {
         let v: Value = serde_json::from_str(include_str!("../defaults/layouts/main.json")).unwrap();
         let node = parse(&v).unwrap();
         let views = node.views();
-        assert_eq!(views[..6], ["brand", "nav", "topbar", "threads", "today", "calendar"]);
-        for page in ["drafts", "draft", "cases", "case", "people", "person", "organization", "pipeline", "sequence", "event", "status"] {
+        assert_eq!(views[..5], ["brand", "nav", "topbar", "threads", "today"]);
+        assert!(!views.contains(&"day".to_owned()), "the Calendar has no day pane (FR-CAL-16)");
+        for page in ["calendar", "drafts", "draft", "cases", "case", "people", "person", "organization", "pipeline", "sequence", "event", "status"] {
             assert!(views.contains(&page.to_owned()), "{page}");
         }
         assert_eq!(node.background.as_deref(), Some("canvas"));

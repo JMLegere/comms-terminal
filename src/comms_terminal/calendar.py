@@ -477,16 +477,18 @@ def chip(i, now: datetime) -> dict:
                 "past": (end <= now) if not i["all_day"] else i["end"] <= now.date(),
                 "ref": None, "event": {"uid": i["uid"], "id": i["id"], "repeats": bool(i["repeats"])}, "join_url": i["join_url"] or None,
                 "people": len(i["attendees"]), "place": i["location"].split("\n")[0][:60]}
+    title = i["title"].removeprefix("Prep · ") if i["kind"] == "prep" else i["title"]  # its label already says prep
     return {"kind": i["kind"], "label": LABEL[i["kind"]], "time": None if i["all_day"] else f"{i['at']:%H:%M}",
-            "title": short_title(i["title"]), "start": i["at"].isoformat(), "end": i["at"].isoformat(),
+            "title": short_title(title), "start": i["at"].isoformat(), "end": i["at"].isoformat(),
             "faded": False, "declined": False, "unanswered": False, "deleted": False,
             "past": i["at"] < now if not i["all_day"] else i["at"].date() < now.date(),
             "ref": i.get("ref"), "event": i.get("event"), "join_url": None, "task": i.get("task")}
 
 
 def month(db, first: date, now: datetime | None = None) -> list[list[dict]]:
-    """The month holding `first` as Monday-to-Sunday weeks (FR-CAL-1): each cell has its date, in_month, today and
-    every chip in FR-CAL-2 order; neighbouring months' days fill the first and last weeks (FR-CAL-11: no cap)."""
+    """The month holding `first` as Monday-to-Sunday weeks (FR-CAL-1): each cell has its date, in_month, today, its
+    Events as chips in FR-CAL-2 order and its other items as todos; neighbouring months' days fill the first and last
+    weeks (FR-CAL-11: no cap)."""
     now = now or clock.local()
     first = first.replace(day=1)
     start = first - timedelta(days=first.weekday())
@@ -495,11 +497,17 @@ def month(db, first: date, now: datetime | None = None) -> list[list[dict]]:
     days = by_day(items(db, start, end))
     weeks, day = [], start
     while day < end:
-        weeks.append([{"date": d.isoformat(), "in_month": d.month == first.month, "today": d == now.date(),
-                       "chips": [chip(i, now) for i in days.get(d, [])]}
-                      for d in (day + timedelta(days=n) for n in range(7))])
+        weeks.append([_cell(d, days.get(d, []), first, now) for d in (day + timedelta(days=n) for n in range(7))])
         day += timedelta(days=7)
     return weeks
+
+
+def _cell(d: date, found: list, first: date, now: datetime) -> dict:
+    """A month cell: its Events as chips, and every other Calendar Item (Tasks, wakes, sends, starts, planned Issues,
+    Promises due, Prep) collapsed into `todos`, which the cell shows as one "N todos" line until the day is entered."""
+    chips = [chip(i, now) for i in found]
+    return {"date": d.isoformat(), "in_month": d.month == first.month, "today": d == now.date(),
+            "chips": [c for c in chips if c["label"] is None], "todos": [c for c in chips if c["label"] is not None]}
 
 
 def day_layout(db, day: date, now: datetime | None = None) -> dict:

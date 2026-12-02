@@ -273,7 +273,7 @@ def test_promise_due_and_unprepared_prep_are_items(db, monkeypatch):
                                                          clock.iso(datetime(2026, 12, 2, 15, tzinfo=HFX)), prepped))
     got = [(i["kind"], i["title"], f"{i['at']:%H:%M}") for i in cal.items(db, date(2026, 12, 2), date(2026, 12, 3))]
     assert got == [("prep", "Prep · Meeting tana:a", "13:30"), ("promise", "Send the deck", "16:00")]
-    labels = [c["label"] for c in cal.month(db, date(2026, 12, 1), now)[0][2]["chips"]]
+    labels = [c["label"] for c in cal.month(db, date(2026, 12, 1), now)[0][2]["todos"]]
     assert labels == ["prep", "due"]
 
 

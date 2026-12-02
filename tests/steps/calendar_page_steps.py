@@ -122,7 +122,7 @@ def cell(ctx, day):
 @then(parsers.parse('"{day}" shows these chips:'))
 def shows_chips(ctx, day, datatable):
     header, *rows = datatable
-    got = [[c["time"] or "", c["kind"], c["title"], "yes" if c["faded"] else "no"] for c in cell(ctx, day)["chips"]]
+    got = [[c["time"] or "", c["kind"], c["title"], "yes" if c["faded"] else "no"] for c in cell(ctx, day)["chips"] + cell(ctx, day)["todos"]]
     assert got == [[r[header.index(k)] for k in ("time", "kind", "title", "faded")] for r in rows]
 
 

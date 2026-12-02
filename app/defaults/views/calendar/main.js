@@ -1,52 +1,48 @@
-// Calendar, as the Console's CalendarPage (ADR 0005, D91–D97): one scrolling grid of week rows (26 weeks back, 52
-// ahead, widening when the cursor reaches an edge) with a separator row where each month starts, opening two weeks
-// above this week. A cell shows its date (with "today", and the month on the 1st), up to four Events as start and
-// title (? unanswered, ~ maybe, declined dim, all-day blue), "+N more", and a tally of Tasks, Snoozed waking,
-// scheduled Draft sends and Enrollment starts. The cursor's day fills the right pane (the day view). h/l move a
-// day, j/k a week, { } a month, t today; tab or Enter goes to the day pane, where j/k move and Enter opens. Element
-// focus: the cursor's day is the list column's element; it names itself in the bar and carries the path's accent bar.
+// Calendar, as the Console's CalendarPage (ADR 0005, FR-CAL-1..17): the month at the page's full width, Monday to
+// Sunday, laid out by the core (calendar.month), so the App and the Console draw the same chips. A week grows to fit
+// its busiest day. Chips show their kind (outside meeting, internal meeting, Block, all-day) by colour and bar;
+// repeats and items already over are faded, declined ones struck, unanswered ones marked ?; other items carry a
+// label (task, wakes, sends, starts, issue, due, prep). ←/→ move a day, ↑/↓ a week, both across months; { } a
+// month; t today. Enter steps into the day so ↑/↓ pick its items, Enter opens one and esc steps back out; o joins.
+// A click selects a day or a chip, a double-click opens the chip. Element focus: the selected day (or chip) names
+// itself in the bar.
 import { View, div } from "gpui-kit";
-import { v_flex, h_flex, v_virtual_list, VirtualListScrollHandle } from "gpui-base";
-import { call, nextEvent, nextCommand, theme, shared, setShared, run } from "comms";
+import { v_flex, h_flex } from "gpui-base";
+import { call, nextEvent, nextCommand, theme, shared, setShared, run, toast, focusMain } from "comms";
 
 const pad = (n) => String(n).padStart(2, "0");
 const MONTHS = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
 const SHORT = MONTHS.map((m) => m.slice(0, 3));
+const WEEKDAYS = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
 const DAYS = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
-const LINES = 4; // CAL_LINES
-const SEP_H = 24, ROW_H = SEP_H + (LINES + 2) * 17 + 8; // ponytail: one height for every row (each carries a month band)
 export const iso = (d) => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+const parse = (s) => { const [y, m, d] = s.split("-").map(Number); return new Date(y, m - 1, d); };
 const addDays = (d, n) => { const x = new Date(d.getFullYear(), d.getMonth(), d.getDate()); x.setDate(x.getDate() + n); return x; };
-const monday = (d) => addDays(d, -((d.getDay() + 6) % 7));
+const KIND = { outside: "event_outside", internal: "event_internal", block: "event_block", allday: "event_allday" };
 
-/** Week rows from Monday `start` to `end`, split at each month's first day by a separator row (the Console's cal_blocks). */
-export function blocks(start, end) {
-  const out = [{ sep: start }];
-  for (let day = start; day < end; day = addDays(day, 7)) {
-    const week = Array.from({ length: 7 }, (_, i) => addDays(day, i));
-    const first = week.find((d) => d.getDate() === 1);
-    if (first && first !== week[0]) {
-      out.push({ week: week.map((d) => (d < first ? d : null)) }, { sep: first }, { week: week.map((d) => (d >= first ? d : null)) });
-    } else {
-      if (first && !(out.at(-1).sep && iso(out.at(-1).sep) === iso(first))) out.push({ sep: first });
-      out.push({ week });
-    }
-  }
-  return out;
+/** 10:00 -> 10, 09:30 -> 9:30: the shortest clear start, as the Console's cal_clock. */
+export const clock = (hhmm) => { const [h, m] = hhmm.split(":"); return m === "00" ? `${Number(h)}` : `${Number(h)}:${m}`; };
+
+/** A cell's date: "3", or "1 Dec" on a month's first day. */
+export const dateLine = (d) => `${d.getDate()}${d.getDate() === 1 ? ` ${SHORT[d.getMonth()]}` : ""}`;
+
+/** Where a chip opens, as the Console's cal_chip_open: [shared key, value, command]. */
+export function opens(c) {
+  if (c.label === null || (c.kind === "prep" && c.event)) return ["push", { page: "event", event: c.event }, "nav.push"];
+  if (c.kind === "promise" || c.kind === "prep") return ["jump", { page: "promises" }, "nav.jump"];
+  if (c.kind === "enrollment") return ["push", { page: "person", person: c.ref }, "nav.push"];
+  if (c.kind === "task") return ["task", c.ref, "nav.tasks"];
+  if (c.kind === "issue") return ["issue", c.ref, "nav.issues"]; // a planned Issue, on the Issues page (FR-UI-3)
+  if (c.kind === "draft") return c.task ? ["task", c.task, "nav.tasks"] : ["draft", c.ref, "nav.drafts"]; // decision #146
+  return ["thread", c.ref, null]; // a Snoozed wake: the Thread where it lives
 }
-
-/** A cell's date line: "3", "1 Nov", "3 today". */
-export const dateLine = (d, today) => `${d.getDate()}${d.getDate() === 1 ? ` ${SHORT[d.getMonth()]}` : ""}${iso(d) === iso(today) ? " today" : ""}`;
 
 export default class Calendar extends View {
   init(_props, cx) {
-    this.today = new Date();
-    this.cursor = this.today;
-    this.start = addDays(monday(this.today), -26 * 7);
-    this.end = addDays(monday(this.today), 52 * 7);
-    this.data = { days: {} };
-    this.opened = false;
-    this.scroll = VirtualListScrollHandle.new();
+    this.cursor = new Date();
+    this.first = new Date(this.cursor.getFullYear(), this.cursor.getMonth(), 1);
+    this.item = null;
+    this.data = { weeks: [], banner: null };
     this.load(cx);
     cx.spawn(async (cx) => {
       while (true) if ((await nextEvent()).kind === "rows" && shared("page") === "calendar") this.load(cx);
@@ -57,18 +53,14 @@ export default class Calendar extends View {
   }
 
   load(cx) {
-    // the Console's separator rows ride on the week row below them, so every row is one height
-    this.blocks = blocks(this.start, this.end).reduce((rows, b) => (b.sep ? rows.push({ label: b.sep, week: null }) && rows
-      : (rows.at(-1)?.week === null ? (rows.at(-1).week = b.week) : rows.push({ week: b.week })) && rows), []);
+    const month = `${this.first.getFullYear()}-${pad(this.first.getMonth() + 1)}`;
     cx.spawn(async (cx) => {
       try {
-        this.data = await call("calendar.page", { start: iso(this.start), end: iso(this.end) });
+        const data = await call("calendar.month", { month });
+        if (month !== `${this.first.getFullYear()}-${pad(this.first.getMonth() + 1)}`) return; // paged on meanwhile
+        this.data = data;
         this.error = null;
-        if (!this.opened && shared("page") === "calendar") { // open on two weeks before this week, once drawn
-          this.opened = true;
-          cx.timer.after(50, (cx) => this.toTop(this.blockOf(addDays(this.today, -14)), cx));
-        }
-        this.showDay();
+        this.target();
       } catch (e) {
         this.error = String(e);
       }
@@ -76,104 +68,157 @@ export default class Calendar extends View {
     });
   }
 
-  /** A row at the top of the grid. The list only scrolls a row into view (from above it lands at the bottom), so
-   * this passes the end first and comes back up to it. */
-  toTop(index, cx) {
-    this.scroll.scroll_to_item((this.blocks ?? []).length - 1, "top");
-    cx.notify();
-    cx.timer.after(30, (cx) => { this.scroll.scroll_to_item(index, "top"); cx.notify(); });
+  cell(day = this.cursor) {
+    const k = iso(day);
+    for (const w of this.data.weeks ?? []) for (const c of w) if (c.date === k) return c;
+    return { date: k, chips: [], todos: [] };
   }
 
-  blockOf(day) {
-    return Math.max(0, this.blocks.findIndex((b) => b.week?.some((d) => d && iso(d) === iso(day))));
-  }
+  /** The selected day's items: its Events, then its todos (shown once the day is entered). */
+  items() { const c = this.cell(); return [...c.chips, ...(c.todos ?? [])]; }
 
-  showDay() {
-    if (shared("page") !== "calendar") return;
-    setShared("cal_day", { day: iso(this.cursor), items: this.data.days?.[iso(this.cursor)]?.items ?? [] });
-    run("day.show");
-    this.target();
-  }
+  chosen() { return this.item === null ? null : this.items()[this.item] ?? null; }
 
-  /** The bar's line for the cursor's day (element focus): which day and the keys it takes. */
+  /** The bar's line for the selected day or chip (element focus): what it is and the keys it takes. */
   target() {
-    if (shared("page") !== "calendar" || shared("focus") === "detail") return;
-    const d = this.cursor;
-    setShared("target", { col: "list", label: `Day · ${DAYS[d.getDay()]}, ${MONTHS[d.getMonth()]} ${d.getDate()}`,
-      keys: [["enter", "its Calendar Items"], ["h/l", "day"], ["j/k", "week"], ["{ }", "month"], ["t", "today"]] });
+    if (shared("page") !== "calendar") return;
+    const d = this.cursor, c = this.chosen();
+    setShared("target", c
+      ? { col: "detail", label: `${c.label ?? "Event"} · ${c.time ? c.time + " " : ""}${c.title}`,
+        keys: [["enter", "open"], ...(c.join_url ? [["o", "join"]] : []), ["↑/↓", "item"], ["esc", "day"]] }
+      : { col: "detail", label: `Day · ${DAYS[d.getDay()]}, ${MONTHS[d.getMonth()]} ${d.getDate()}`,
+        keys: [["enter", "its items"], ["←/→", "day"], ["↑/↓", "week"], ["{ }", "month"], ["t", "today"]] });
   }
 
-  setCursor(day, cx) {
+  setCursor(day, cx, item = null) {
     this.cursor = day;
-    if (day < this.start || day >= this.end) { // the edge of the drawn window: widen it and draw again
-      this.start = monday(addDays(day < this.start ? day : this.start, day < this.start ? -26 * 7 : 0));
-      this.end = day >= this.end ? addDays(day, 26 * 7) : this.end;
+    this.item = item;
+    if (day.getFullYear() !== this.first.getFullYear() || day.getMonth() !== this.first.getMonth()) {
+      this.first = new Date(day.getFullYear(), day.getMonth(), 1); // a day of another month shows that month (AS-CAL-4)
       this.load(cx);
-    } else this.showDay();
-    this.scroll.scroll_to_item(this.blockOf(day), "center");
+    }
+    this.target();
     cx.notify();
+  }
+
+  open(c) {
+    const [key, value, then] = opens(c);
+    setShared(key, value);
+    if (then) return run(then);
+    call("thread.view", { thread_id: value }).then((v) => { // a Thread opens in its Status view
+      const th = v.view.thread, t = th?.f ?? th;
+      run(`nav.${t.status_detail === "IGNORED" ? "ignored" : { TODO: "todo", SNOOZED: "snoozed", DONE: "done" }[t.status] ?? "todo"}`);
+      run("thread.show");
+    }).catch((e) => toast(String(e), "error"));
   }
 
   command(c, cx) {
-    const inDay = shared("focus") === "detail";
     const move = { "prev_day": -1, "next_day": 1, "prev_week": -7, "next_week": 7 }[c];
-    if (inDay && (c === "next_week" || c === "prev_week")) return run(c === "next_week" ? "day.next" : "day.prev"); // j/k in the day pane
+    const chips = this.items();
+    if (move && this.item !== null && Math.abs(move) === 7) { // inside a day, ↑/↓ step through its items
+      this.item = Math.max(0, Math.min(chips.length - 1, this.item + Math.sign(move)));
+      this.target();
+      return cx.notify();
+    }
     if (move) return this.setCursor(addDays(this.cursor, move), cx);
-    const first = new Date(this.cursor.getFullYear(), this.cursor.getMonth(), 1);
     switch (c) {
-      case "show": // each visit opens as the Console's new MonthGrid: cursor on today, two weeks above this week on top
-        this.today = this.cursor = new Date();
-        this.opened = false;
+      case "show": // each visit opens on today's month
+        this.first = new Date(new Date().getFullYear(), new Date().getMonth(), 1);
+        this.cursor = new Date();
+        this.item = null;
         return this.load(cx);
-      case "prev_month": return this.setCursor(new Date(first.getFullYear(), first.getMonth() - 1, 1), cx);
-      case "next_month": return this.setCursor(new Date(first.getFullYear(), first.getMonth() + 1, 1), cx);
-      case "today":
-        this.setCursor(new Date(), cx);
-        return this.toTop(this.blockOf(addDays(new Date(), -14)), cx);
+      case "prev_month": return this.setCursor(new Date(this.first.getFullYear(), this.first.getMonth() - 1, 1), cx);
+      case "next_month": return this.setCursor(new Date(this.first.getFullYear(), this.first.getMonth() + 1, 1), cx);
+      case "today": return this.setCursor(new Date(), cx);
       case "focus_entry": this.target(); return cx.notify();
-      // into the day's Calendar Items and back: nav moves the focus, so the entered column names its element
-      case "tab": return run(inDay ? "nav.focus_left" : "nav.focus_right");
-      case "enter": return run(inDay ? "day.open" : "nav.focus_right");
-      case "escape": return run("nav.back"); // the day pane back to the grid, then back a page
+      case "tab": return run("nav.focus_left");
+      case "enter":
+        if (this.item === null) { if (chips.length) this.item = 0; this.target(); return cx.notify(); }
+        return this.chosen() && this.open(this.chosen());
+      case "escape":
+        if (this.item === null) return run("nav.back");
+        this.item = null; this.target(); return cx.notify();
+      case "join": {
+        const ch = this.chosen() ?? chips.find((x) => x.join_url && !x.past);
+        return ch?.join_url ? toast(ch.join_url, "information", 15) : toast("No join link for this.");
+      }
     }
   }
 
-  render() {
+  render(cx) {
     const t = theme();
-    const today = this.today, cursor = iso(this.cursor), days = this.data.days ?? {};
-    const focusHere = (shared("focus") ?? "list") === "list";
+    const kind = (c) => t[KIND[c.kind]] ?? t.blue, tint = (c) => t[`${KIND[c.kind]}_bg`] ?? t.raised;
+    const label = (c) => (c.kind === "promise" || c.kind === "prep" ? t.orange : t.aqua);
+    const cursor = iso(this.cursor);
+    const open = (cell) => cell.date === cursor && this.item !== null; // an entered day lists its todos
+    const select = (day, item, ev) => {
+      setShared("focus", "detail");
+      focusMain();
+      this.setCursor(parse(day), cx, item);
+      if (item !== null && ev?.click_count === 2) this.open(this.items()[item]);
+    };
+    const button = (id, text, onClick) => div().id(id).px(10).py(3).rounded(6).bg(t.raised).text_color(t.strong ?? t.foreground)
+      .cursor_pointer().hover((s) => s.bg(t.accent).text_color(t.accent_foreground)).on_click(onClick).child(text);
+
+    const chip = (cell, c, n) => {
+      const on = cell.date === cursor && this.item === n;
+      const ev = c.label === null;
+      const time = c.time ? clock(c.time) + " " : "";
+      return div().id(`c-${cell.date}-${n}`).w_full().min_w(0).px(6).py(3).rounded(4).text_size(13).cursor_pointer()
+        .when(ev && !c.declined, (e) => e.bg(tint(c)).border_l(3).border_color(kind(c)))
+        .when(!ev, (e) => e.border_l(3).border_color(label(c)))
+        .when(ev && c.declined, (e) => e.border_1().border_color(kind(c)).border_l(3))
+        .when(c.past || !cell.in_month, (e) => e.opacity(0.5)).when(c.faded && !c.past && cell.in_month, (e) => e.opacity(0.75))
+        .when(on, (e) => e.bg(t.accent).text_color(t.accent_foreground))
+        .hover((s) => s.bg(t.hover))
+        .on_click((e) => select(cell.date, n, e))
+        // one run of text, so a wrapped title starts at the chip's edge; two lines at most (rows grow, chips do not)
+        .child(div().w_full().min_w(0).max_h(38).overflow_hidden()
+          .text_color(on ? t.accent_foreground : c.declined || c.deleted ? t.muted : t.strong ?? t.foreground)
+          .when(c.declined || c.deleted, (e) => e.line_through())
+          .child(`${time}${ev ? "" : c.label + " "}${c.unanswered ? "?" : ""}${c.title}`));
+    };
+
+    const dayCell = (cell, col) => {
+      const d = parse(cell.date), on = cell.date === cursor, weekend = col >= 5;
+      return v_flex().id(`d-${cell.date}`).flex_1().min_w(0).p(4).gap(2).border_r(1).border_color(t.border)
+        .when(weekend, (e) => e.bg(t.canvas))
+        .when(on, (e) => e.border_2().border_color(t.accent).rounded(6))
+        .on_click(() => select(cell.date, null))
+        .child(h_flex().h(20).items_center().child(cell.today
+          ? div().px(6).rounded(10).bg(t.red).text_color(t.accent_foreground).font_semibold().child(dateLine(d))
+          : div().px(2).font_semibold().text_color(on ? t.strong ?? t.foreground : cell.in_month ? t.muted : t.dim).child(dateLine(d))))
+        .children(cell.chips.map((c, n) => chip(cell, c, n)))
+        // other items collapse into one "N todos" line until the day is entered (Jeremy, 2026-12-02)
+        .when(open(cell), (e) => e.children((cell.todos ?? []).map((c, n) => chip(cell, c, cell.chips.length + n))))
+        .when(!open(cell) && (cell.todos ?? []).length > 0, (e) => e.child(div().id(`t-${cell.date}`).px(6).py(2).rounded(4)
+          .text_size(12).text_color(t.aqua).cursor_pointer().hover((s) => s.bg(t.hover))
+          .when(!cell.in_month, (x) => x.opacity(0.55))
+          .on_click((ev) => select(cell.date, cell.chips.length, ev))
+          .child(`${cell.todos.length} todo${cell.todos.length === 1 ? "" : "s"}`)));
+    };
+
+    const weeks = this.data.weeks ?? [];
+    const todayCol = weeks.flat().findIndex((c) => c.today) % 7;
+    const banner = this.data.banner;
     const GREY = { "#928374": "muted", "#a89984": "dim", "#7c6f64": "muted" };
     const color = (hex) => (hex ? t[GREY[hex]] ?? (hex === "#45707a" ? t.blue : hex === "#654735" ? t.foreground : hex) : t.foreground);
-    const cell = (d) => {
-      if (!d) return div().flex_1().min_w(0);
-      const k = iso(d), info = days[k], on = k === cursor;
-      const line = (text, c, bold) => div().h(17).truncate().text_color(c).when(Boolean(bold), (e) => e.font_semibold()).child(text);
-      const ev = (info?.events ?? []).map((e) => line(e.text, color(e.color)));
-      // The path (Logseq bullet threading): the cursor's day has a full bar and highlight; while the focus is further
-      // in (the day's Calendar Items), it keeps a thin bar. No handlers in a virtual list's rows.
-      return v_flex().flex_1().min_w(0).h_full().px(4).py(2).rounded(4).border_l(3).border_color(on ? t.accent : t.background)
-        .when(on && focusHere, (e) => e.bg(t.selected)).when(on && !focusHere, (e) => e.border_l(1))
-        .child(line(dateLine(d, today), k === iso(today) ? t.blue : on ? t.strong ?? t.foreground : t.muted, true))
-        .children(ev).when((info?.more ?? 0) > 0, (e) => e.child(line(`+${info.more} more`, t.muted)))
-        .child(div().flex_1()).child(line(info?.tally ?? "", t.muted));
-    };
-    const row = (b) => v_flex().w_full().h(ROW_H)
-      .child(h_flex().h(SEP_H).px(4).items_center().gap(6).when(Boolean(b.label), (e) => e
-        .child(div().font_semibold().text_color(t.blue).child(`${MONTHS[b.label.getMonth()]} ${b.label.getFullYear()}`))
-        .child(div().flex_1().h(1).bg(t.blue))))
-      .child(h_flex().w_full().flex_1().items_start().gap(2).py(2).border_b(1).border_color(t.border).children((b.week ?? []).map(cell)));
-    const list = this.blocks ?? [];
-    const banner = this.data.banner;
-    return v_flex().size_full().min_h(0).bg(t.background).text_size(12)
-      .child(h_flex().h(30).flex_none().px(12).gap(8).items_center().border_b(1).border_color(t.border)
-        .child(div().text_color(t.accent).child("\u{f0b67}"))
-        .child(div().font_medium().text_color(t.foreground).child("calendar")))
-      .when(Boolean(banner), (el) => el.child(v_flex().px(12).py(6).border_b(1).border_color(t.border)
+    return v_flex().size_full().min_h(0).bg(t.background).text_size(13)
+      .child(h_flex().h(48).flex_none().px(16).gap(8).items_center().border_b(1).border_color(t.border)
+        .child(div().text_size(18).font_semibold().text_color(t.strong ?? t.foreground).mr(8)
+          .child(`${MONTHS[this.first.getMonth()]} ${this.first.getFullYear()}`))
+        .child(button("prev", "‹", () => this.command("prev_month", cx)))
+        .child(button("today", "Today", () => this.command("today", cx)))
+        .child(button("next", "›", () => this.command("next_month", cx))))
+      .when(Boolean(banner), (el) => el.child(v_flex().px(16).py(6).border_b(1).border_color(t.border)
         .children((banner ?? []).map((segs) => h_flex().flex_wrap()
           .children(segs.map(([text, hex, bold]) => div().min_w(0).text_color(color(hex)).when(Boolean(bold), (d) => d.font_semibold()).child(text)))))))
       .when(Boolean(this.error), (el) => el.child(div().p(12).text_color(t.danger).child(this.error ?? "")))
-      .child(div().flex_1().min_h(0).px(4).child(
-        v_virtual_list("cal", list.length, ROW_H, (i) => `w-${i}`,
-          (range) => list.slice(range.start, range.end).map(row)).size_full().track_scroll(this.scroll)));
+      .child(h_flex().flex_none().px(8).py(6).border_b(1).border_color(t.border)
+        .children(WEEKDAYS.map((w, n) => div().flex_1().px(4).text_size(12).font_semibold()
+          .text_color(n === todayCol ? t.red : t.muted).child(w))))
+      .child(v_flex().id("weeks").flex_1().min_h(0).overflow_y_scroll().px(8)
+        .children(weeks.map((w, i) => h_flex().id(`w-${i}`).flex_none().w_full().items_stretch().min_h(96).border_b(1).border_color(t.border)
+          .children(w.map(dayCell)))));
   }
 }

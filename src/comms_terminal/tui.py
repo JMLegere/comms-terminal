@@ -7201,8 +7201,12 @@ def cal_week(week: list, widths: list[int], cursor: date, item: int | None, next
                  f"b {PALETTE['fg1'] if col == sel else PALETTE['grey0'] if out else PALETTE['grey1']}{on}{under}")
         lines = [cal_span(ground and f"on {ground}", " ") + cal_span(style, num)
                  + cal_span(ground and f"on {ground}", " " * max(0, width - 2 - cell_len(num)))]
-        for n, c in enumerate(cell["chips"]):
+        open_ = col == sel and item is not None  # an entered day lists its todos; otherwise one "N todos" line
+        for n, c in enumerate(cell_items(cell, open_)):
             lines += cal_chip(c, width - 1, col == sel and item == n, out, bool(hover) and hover == (col, n), ground)
+        if cell["todos"] and not open_:
+            lines.append(cal_span(f"{PALETTE['aqua']}{' dim' if out else ''}{' b' if hover == (col, len(cell['chips'])) else ''}"
+                                  f"{' on ' + ground if ground else ''}", cal_fit(cal_todos(cell), width - 1)))
         cells.append(lines)
         grounds.append(ground)
     rows = max(3, max(map(len, cells)))
@@ -7214,14 +7218,24 @@ def cal_week(week: list, widths: list[int], cursor: date, item: int | None, next
     return body + "\n" + cal_rule(widths, sel, cal_selected(next_week, cursor) if next_week else None)
 
 
-def cal_hit(cell: dict, width: int, y: int) -> int | None:
-    """The chip under line `y` of a day cell (line 0 is the date), or None."""
+def cal_todos(cell: dict) -> str:
+    n = len(cell["todos"])
+    return f" {n} todo{'' if n == 1 else 's'}"
+
+
+def cell_items(cell: dict, open_: bool) -> list:
+    """What a day's items are: its Events, then its todos once the day is entered."""
+    return cell["chips"] + (cell["todos"] if open_ else [])
+
+
+def cal_hit(cell: dict, width: int, y: int, open_: bool = False) -> int | None:
+    """The item under line `y` of a day cell (line 0 is the date), or None; the "N todos" line is the first todo."""
     line = 1
-    for n, c in enumerate(cell["chips"]):
+    for n, c in enumerate(cell_items(cell, open_)):
         line += len(cal_chip(c, width - 1))
         if y < line:
             return n if y >= 1 else None
-    return None
+    return len(cell["chips"]) if cell["todos"] and not open_ and y == line else None
 
 
 class CalWeek(Static):
@@ -7240,7 +7254,9 @@ class CalWeek(Static):
 
     def on_mouse_move(self, event):
         grid, col = self.parent, self.col_at(event.x)
-        grid.hover_at((self.n, col, cal_hit(grid.weeks[self.n][col], grid.widths()[col], event.y)))
+        cell = grid.weeks[self.n][col]
+        open_ = cell["date"] == grid.cursor.isoformat() and grid.item is not None
+        grid.hover_at((self.n, col, cal_hit(cell, grid.widths()[col], event.y, open_)))
 
     def on_leave(self, _):
         self.parent.hover_at(None)
@@ -7317,9 +7333,12 @@ class MonthGrid(VerticalScroll, can_focus=True):
         key = (day or self.cursor).isoformat()
         return next(c for week in self.weeks for c in week if c["date"] == key)
 
+    def items(self) -> list:
+        return cell_items(self.cell(), True)
+
     def chosen(self) -> dict | None:
-        chips = self.cell()["chips"]
-        return chips[self.item] if self.item is not None and self.item < len(chips) else None
+        items = self.items()
+        return items[self.item] if self.item is not None and self.item < len(items) else None
 
     def set_cursor(self, day: date, item: int | None = None):
         self.cursor, self.item = day, item
@@ -7339,16 +7358,16 @@ class MonthGrid(VerticalScroll, can_focus=True):
 
     def click(self, week: int, col: int, y: int, chain: int):
         cell = self.weeks[week][min(col, 6)]
-        item = cal_hit(cell, self.widths()[min(col, 6)], y)
+        item = cal_hit(cell, self.widths()[min(col, 6)], y, cell["date"] == self.cursor.isoformat() and self.item is not None)
         self.focus()
         self.set_cursor(date.fromisoformat(cell["date"]), item)
         if item is not None and chain >= 2:
             self.action_enter()
 
     def action_move(self, days):
-        chips = self.cell()["chips"]
+        items = self.items()
         if self.item is not None and abs(days) == 7:  # inside a day, up and down step through its items
-            self.item = max(0, min(len(chips) - 1, self.item + (1 if days > 0 else -1)))
+            self.item = max(0, min(len(items) - 1, self.item + (1 if days > 0 else -1)))
             self.draw()
         else:
             self.set_cursor(self.cursor + timedelta(days=days))
@@ -7362,7 +7381,7 @@ class MonthGrid(VerticalScroll, can_focus=True):
 
     def action_enter(self):
         if self.item is None:
-            if self.cell()["chips"]:
+            if self.items():
                 self.item = 0
                 self.draw()
         elif c := self.chosen():

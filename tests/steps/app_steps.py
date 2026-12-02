@@ -1097,13 +1097,14 @@ def calendar_weeks(app):
     app.phase5 = phase5_view("grid")
 
 
-@then(parsers.parse('a separator row starts each month and splits the week it falls in, and cells read "{a}" and "{b}"'))
+@then(parsers.parse('times read short, cells read "{a}" and "{b}", and each chip opens where it lives'))
 def calendar_rows(app, a, b):
-    assert app.phase5["rows"] == ["sep 10/26", "26,27,28,29,30,31,-", "sep 11/1", "-,-,-,-,-,-,1", "2,3,4,5,6,7,8"]
+    assert app.phase5["times"] == ["10", "9:30", "13:30"]
     assert app.phase5["lines"] == [a, b]
+    assert app.phase5["opens"] == ["nav.push", "nav.jump", "nav.push", None]
 
 
-@given("an Event with a join link in the App's day pane and on its Event page")
+@given("an Event with a join link in the App's Calendar and on its Event page")
 def event_with_link(app):
     pass
 

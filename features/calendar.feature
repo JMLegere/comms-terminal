@@ -186,7 +186,7 @@ Feature: Calendar
     When the Calendar lays out December 2026
     Then "2026-12-02" shows these chips:
       | time  | kind    | title               | faded |
-      | 13:30 | prep    | Prep · Client sync  | no    |
+      | 13:30 | prep    | Client sync         | no    |
       | 16:00 | promise | Send the deck       | no    |
 
   @AS-CAL-8 @FR-CAL-10 @wip

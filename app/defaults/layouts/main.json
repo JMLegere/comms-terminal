@@ -58,7 +58,7 @@
               "card": true,
               "pages": {
                 "today": "today",
-                "calendar": "calendar",
+                "calendar": null,
                 "drafts": "drafts",
                 "cases": "cases",
                 "tasks": "tasks",
@@ -85,7 +85,7 @@
               "card": true,
               "pages": {
                 "today": "thread",
-                "calendar": "day",
+                "calendar": "calendar",
                 "drafts": "draft",
                 "drafts:thread": "thread",
                 "cases": "case",

@@ -72,7 +72,7 @@ APP = {
     ("MonthGrid", "move(7)"): "calendar.next_week", ("MonthGrid", "move(-7)"): "calendar.prev_week",
     ("MonthGrid", "month(-1)"): "calendar.prev_month", ("MonthGrid", "month(1)"): "calendar.next_month",
     ("MonthGrid", "today"): "calendar.today",
-    ("MonthGrid", "enter"): "calendar.enter", ("MonthGrid", "join"): "day.join", ("MonthGrid", "rail"): "calendar.tab",
+    ("MonthGrid", "enter"): "calendar.enter", ("MonthGrid", "join"): "calendar.join", ("MonthGrid", "rail"): "calendar.tab",
     ("EventPage", "scroll(1)"): "event.scroll_down", ("EventPage", "scroll(-1)"): "event.scroll_up",
     ("EventPage", "join"): "event.join", ("EventPage", "respond"): "event.respond",
     ("MainScreen", "app.undo"): "nav.undo", ("MainScreen", "app.help"): "overlay.help",

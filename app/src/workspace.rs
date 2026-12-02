@@ -66,7 +66,6 @@ const DEFAULTS: &[(&str, &str, bool)] = &[
     ("views/draft/main.js", include_str!("../defaults/views/draft/main.js"), true),
     ("views/draft/composer.js", include_str!("../defaults/views/composer.js"), true), // the one Composer, beside each view that imports it
     ("views/side/main.js", include_str!("../defaults/views/side/main.js"), true),
-    ("views/day/main.js", include_str!("../defaults/views/day/main.js"), true),
     ("views/drafts/main.js", include_str!("../defaults/views/drafts/main.js"), true),
     ("views/event/main.js", include_str!("../defaults/views/event/main.js"), true),
     ("views/organization/main.js", include_str!("../defaults/views/organization/main.js"), true),
@@ -159,6 +158,9 @@ const PREVIOUS: &[(&str, u64)] = &[
     ("keys.json", 0xcce20263f132a473),
     ("layouts/main.json", 0x9b113bf534c92f9a),
     ("keys.json", 0xc6b9025303940ad5),
+    ("layouts/main.json", 0x06941addcb2e2050),
+    ("keys.json", 0x1e771a7e00a5e4d9),
+    ("themes/gruvbox-material-light.json", 0x0b1a1dd9a1e3cf59),
 ];
 
 fn fnv(bytes: &[u8]) -> u64 {
@@ -272,7 +274,7 @@ mod tests {
         assert_eq!(detail.view_on(Some("today"), Some("task")), Some("task"));
         assert_eq!(detail.view_on(Some("today"), Some("issue")), Some("issue"));
         assert_eq!(detail.view_on(Some("today"), Some("thread")), Some("thread"));
-        assert_eq!(detail.view_on(Some("calendar"), None), Some("day"));
+        assert_eq!(detail.view_on(Some("calendar"), None), Some("calendar"));
         assert_eq!(list.view_on(Some("promises"), None), Some("promises"));
         assert_eq!(detail.view_on(Some("promises"), None), Some("side"));
     }
