@@ -48,6 +48,19 @@ def demo_core(tmp_path):
     return core.Core(path)
 
 
+def test_event_page_opens_a_one_off_event(demo_core):
+    from comms_terminal import calendar
+    db = inbox.connect(demo_core.db_path)
+    calendar.sync(db, "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nX-WR-CALNAME:jeremy@agentmaple.com\r\nBEGIN:VEVENT\r\n"
+                  "UID:one-off\r\nSUMMARY:Site visit\r\nDTSTAMP:20261020T150000Z\r\nDTSTART:20261021T170000Z\r\n"
+                  "DTEND:20261021T180000Z\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n")
+    (opened,) = [e for e in calendar.expand(db, datetime(2026, 10, 21).date(), datetime(2026, 10, 22).date())
+                 if e["uid"] == "one-off"]
+    answer = call(demo_core, "event.page", uid="one-off", id=opened["id"])  # the App sends only these two
+    assert "error" not in answer, answer
+    assert answer["result"]["available"] and answer["result"]["repeats"] is False
+
+
 def test_every_query_answers_on_the_demo_data(demo_core):
     db = inbox.connect(demo_core.db_path)
     inbox.create_case(db, "Demo case")

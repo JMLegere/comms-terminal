@@ -172,6 +172,14 @@ ATTENDEE;PARTSTAT=ACCEPTED:mailto:jeremy@agentmaple.com"""
     assert cal.current(db, restored)["deleted_at"]  # the retained tombstone remains the fallback
 
 
+def test_current_needs_only_the_uid_and_id(db):
+    """The App's Event page names an Event by {uid, id} alone (core `event.page`)."""
+    cal.sync(db, feed(INVITE, STANDUP), "2026-10-20T15:00:00+00:00")
+    invite, standup = sorted(cal.expand(db, date(2026, 10, 21), date(2026, 10, 22)), key=lambda e: e["uid"])
+    for opened in (invite, standup):
+        assert cal.current(db, {"uid": opened["uid"], "id": opened["id"]})["id"] == opened["id"]
+
+
 def test_current_never_substitutes_another_recurrence(db):
     cal.sync(db, feed(STANDUP), "2026-10-20T15:00:00+00:00")
     (opened,) = cal.expand(db, date(2026, 10, 21), date(2026, 10, 22))

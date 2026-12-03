@@ -332,7 +332,9 @@ def on_day(db, day: date, today: date) -> list[dict]:
 
 def current(db, event: dict) -> dict | None:
     """Reload an open Event: standalone by UID, recurring by its stable RECURRENCE-ID, across day moves.
-    A missing or ambiguous occurrence returns None rather than another occurrence of the same series."""
+    Needs `uid` and `id`; `repeats` is optional (the App's Event page names an Event by `uid` and `id` alone). Without
+    it, an occurrence of a series that stopped repeating follows the remaining Event, as a standalone one does. A
+    missing or ambiguous occurrence returns None rather than another occurrence of the same series."""
     uid = event["uid"]
     rid = event["id"][len(uid) + 1:]
     rows = {r["recurrence_id"]: r for r in db.execute(
@@ -346,7 +348,7 @@ def current(db, event: dict) -> dict | None:
             original = datetime.strptime(rid, "%Y%m%d" if len(rid) == 8 else "%Y%m%dT%H%M%SZ")
             day = original.date() if len(rid) == 8 else clock.local(original.replace(tzinfo=timezone.utc)).date()
             target = event["id"]
-        elif row["recurrence_id"] == "" and event["repeats"]:
+        elif row["recurrence_id"] == "" and event.get("repeats"):
             continue  # the series occurrence no longer resolves to that recurrence
         else:
             day = clock.local(stored["DTSTART"].dt).date()
