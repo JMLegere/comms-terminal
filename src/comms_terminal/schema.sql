@@ -474,6 +474,13 @@ CREATE TABLE issues (  -- a copy of each Issue assigned to Jeremy; the Platform 
   pinned        INTEGER NOT NULL DEFAULT 0 CHECK (pinned IN (0, 1))  -- Plan Issues leaves it alone; local only (ADR 0023)
 ) STRICT;
 CREATE INDEX issues_planned ON issues (planned_day);
+CREATE TABLE issue_links (  -- Jeremy's Issue links to Organizations and People; local only, never sent (ADR 0019)
+  issue_id TEXT NOT NULL REFERENCES issues (id) ON DELETE CASCADE,
+  kind     TEXT NOT NULL CHECK (kind IN ('organization', 'person')),
+  target   TEXT NOT NULL,  -- the Organization's domain, or the Person's id
+  PRIMARY KEY (issue_id, kind, target)
+) STRICT;
+CREATE INDEX issue_links_target ON issue_links (kind, target);
 
 -- Action Queue (ADR 0020)
 CREATE TABLE actions (  -- the Action Queue (ADR 0020): each thing Comms Terminal carries out itself; actions.py

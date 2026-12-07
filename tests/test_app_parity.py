@@ -55,7 +55,7 @@ APP = {
     ("IssuesPage", "status"): "issue.status", ("IssuesPage", "priority"): "issue.priority",
     ("IssuesPage", "estimate"): "issue.estimate", ("IssuesPage", "due"): "issue.due", ("IssuesPage", "title"): "issue.title",
     ("IssuesPage", "new"): "issues.new", ("IssuesPage", "open_link"): "issue.open", ("IssuesPage", "display"): "issues.display",
-    ("IssuesPage", "undo_issue"): "nav.undo",
+    ("IssuesPage", "undo_issue"): "nav.undo", ("IssuesPage", "links"): "issue.links",
     ("TasksPage", "down"): "tasks.next", ("TasksPage", "up"): "tasks.prev", ("TasksPage", "done"): "tasks.done",
     ("TasksPage", "skip"): "tasks.skip", ("TasksPage", "new_thread"): "tasks.new_thread",
     ("TasksPage", "person"): "tasks.person", ("TasksPage", "copy"): "tasks.copy",

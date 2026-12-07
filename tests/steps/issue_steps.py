@@ -13,7 +13,7 @@ from types import SimpleNamespace
 import pytest
 from pytest_bdd import given, parsers, then, when
 
-from comms_terminal import actions, inbox, issues, linear, serve
+from comms_terminal import actions, commands, inbox, issues, linear, serve
 
 NOW = datetime(2026, 11, 9, 14, 0, tzinfo=timezone.utc)  # Monday 10:00 Halifax
 JEREMY, LOGAN = "user-jeremy", "user-logan"
@@ -490,3 +490,77 @@ def draft_locked(linear_issues, text):
 def queue_lists_send(linear_issues, state):
     rows = [r for r in actions.queue(linear_issues.db, NOW) if r["what"] == "Send" and r["section"] == "sent"]
     assert [(r["target"].split(" · ")[0], r["outcome"]) for r in rows] == [(linear_issues.draft["subject"], state)]
+
+
+# --- Issue links (AS-IQ-12–14) ---------------------------------------------------------------------------------
+
+def _person(ctx, name):
+    return ctx.db.execute("SELECT id FROM persons WHERE display_name = ?", (name,)).fetchone()[0]
+
+
+@given(parsers.parse('a Person "{name}" with the address "{address}"'))
+def person_with_address(linear_issues, name, address):
+    with linear_issues.db:
+        pid = inbox._new_person(linear_issues.db, name, now=NOW)
+    inbox.add_identity(linear_issues.db, pid, "email", address, now=NOW)
+
+
+@given(parsers.parse('Jeremy links "{identifier}" to the Organization "{domain}"'))
+@when(parsers.parse('Jeremy links "{identifier}" to the Organization "{domain}"'))
+def link_org(linear_issues, identifier, domain):
+    with commands.source("console"):
+        issues.link(linear_issues.db, by_identifier(linear_issues, identifier)["id"], "organization", domain, now=NOW)
+
+
+@given(parsers.parse('Jeremy links "{identifier}" to the Person "{name}"'))
+@when(parsers.parse('Jeremy links "{identifier}" to the Person "{name}"'))
+def link_person(linear_issues, identifier, name):
+    with commands.source("console"):
+        issues.link(linear_issues.db, by_identifier(linear_issues, identifier)["id"], "person",
+                    _person(linear_issues, name), now=NOW)
+
+
+@when(parsers.parse('Jeremy unlinks "{identifier}" from the Organization "{domain}"'))
+def unlink_org(linear_issues, identifier, domain):
+    with commands.source("console"):
+        issues.unlink(linear_issues.db, by_identifier(linear_issues, identifier)["id"], "organization", domain, now=NOW)
+
+
+@when("Jeremy presses Undo")
+def undo_newest(linear_issues):
+    with commands.source("console"):
+        commands.undo(linear_issues.db, commands.newest(linear_issues.db)["id"], now=NOW)
+
+
+@when(parsers.parse('Jeremy merges "{drop}" into "{keep}"'))
+def merge(linear_issues, drop, keep):
+    with commands.source("console"):
+        inbox.merge_persons(linear_issues.db, _person(linear_issues, keep), _person(linear_issues, drop), now=NOW)
+
+
+def _links(ctx, identifier):
+    return [f"{l['kind']} {l['label']}" for l in issues.links(ctx.db, by_identifier(ctx, identifier)["id"])]
+
+
+@then(parsers.re(r'"(?P<identifier>[^"]+)" has the Issue links (?P<names>.+)'))
+def has_links(linear_issues, identifier, names):
+    assert _links(linear_issues, identifier) == re.findall(r'"([^"]+)"', names)
+
+
+@then(parsers.parse('"{identifier}" has no Issue links'))
+def has_no_links(linear_issues, identifier):
+    assert _links(linear_issues, identifier) == []
+
+
+@then(parsers.parse('the Organization Page for "{domain}" lists "{identifier}"'))
+def org_page_lists(linear_issues, domain, identifier):
+    from comms_terminal import core
+    page = core._organization(None, linear_issues.db, domain)
+    assert [i["identifier"] for i in page["issues"]] == [identifier]
+
+
+@then(parsers.parse('the Person Page for "{name}" lists "{identifier}"'))
+def person_page_lists(linear_issues, name, identifier):
+    from comms_terminal import core
+    page = core._person(None, linear_issues.db, _person(linear_issues, name))
+    assert [i["identifier"] for i in page["issues"]] == [identifier]

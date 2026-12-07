@@ -8,8 +8,11 @@ only `planned_day` of its own, across every update. Adapters hand in Issues alre
 Jeremy's changes (update, create, undo) apply to the copy at once and go to the Platform as Actions (ADR 0020);
 carry_update and carry_create send them.
 
+Issue links (FR-IS-14, FR-IS-15) are local too: Jeremy's links from an Issue to an Organization or a Person. An
+Issue that leaves the copy takes its links with it (ON DELETE CASCADE).
+
 Interface: issue_connection, upsert, remove, apply_read, replace_statuses, set_account, record_read, issues,
-find, update, create, undo, carry_update, carry_create.
+find, update, create, undo, carry_update, carry_create, link, unlink, links, linked, link_candidates.
 """
 
 import json
@@ -101,8 +104,13 @@ def record_read(db, connection_id: str, error: str | None) -> None:
 
 
 def issues(db) -> list[dict]:
-    """The copy with each Issue's status name and type and, when its latest change was refused, "Not saved: …"."""
-    return [dict(r) | {"data": json.loads(r["data"]), "not_saved": actions.latest_refusal(db, r["id"])}
+    """The copy with each Issue's status name and type, its Issue `links` and, when its latest change was refused,
+    "Not saved: …"."""
+    every = {}
+    for r in db.execute(_LINKS + " ORDER BY l.kind, label"):
+        every.setdefault(r["issue_id"], []).append({k: r[k] for k in ("kind", "target", "label")})
+    return [dict(r) | {"data": json.loads(r["data"]), "not_saved": actions.latest_refusal(db, r["id"]),
+                       "links": every.get(r["id"], [])}
             for r in db.execute("SELECT i.*, s.name AS state_name, s.type AS state_type FROM issues i"
                                 " LEFT JOIN issue_statuses s ON s.id = i.state_id ORDER BY i.identifier")]
 
@@ -460,6 +468,88 @@ def pin(db, issue_id: str, pinned: bool, *, now: datetime | None = None) -> None
     commands.label(f"{row['identifier']} {'pinned' if pinned else 'unpinned'}: {row['title']}")
     commands.target("issues", row["id"])
     commands.inverse("issues.pin", row["id"], bool(row["pinned"]))
+
+
+# --- Issue links (FR-IS-14, FR-IS-15; ADR 0019 amended): local, never sent ---------------------------------------
+
+LINK_KINDS = ("organization", "person")
+_LINKS = ("SELECT l.issue_id, l.kind, l.target, coalesce(nullif(o.name, ''), p.display_name, l.target) AS label"
+          " FROM issue_links l LEFT JOIN organizations o ON l.kind = 'organization' AND o.domain = l.target"
+          " LEFT JOIN persons p ON l.kind = 'person' AND p.id = l.target")
+
+
+def _link_target(db, kind: str, target: str) -> tuple[str, str]:
+    """The stored target of a link and its label: an Organization's domain and name, or a Person's id and name."""
+    target = str(target or "").strip()
+    if kind == "organization":
+        r = db.execute("SELECT domain, name FROM organizations WHERE domain = ?", (target.lower(),)).fetchone()
+    elif kind == "person":
+        r = db.execute("SELECT id, display_name FROM persons WHERE id = ?", (target,)).fetchone()
+    else:
+        raise ValueError(f"an Issue link is to one of {', '.join(LINK_KINDS)}")
+    if r is None:
+        raise KeyError(f"no {'Organization' if kind == 'organization' else 'Person'} {target}")
+    return r[0], r[1] or r[0]
+
+
+@writer("write", module="issues")
+def link(db, issue_id: str, kind: str, target: str, *, now: datetime | None = None) -> None:
+    """Links an Issue to an Organization (by domain) or a Person (by id). Local only: no Action (FR-IS-14)."""
+    row = find(db, issue_id)
+    if row is None:
+        raise KeyError(f"no Issue {issue_id}")
+    target, label = _link_target(db, kind, target)
+    with inbox._write_snapshot(db):
+        db.execute("INSERT OR IGNORE INTO issue_links (issue_id, kind, target) VALUES (?, ?, ?)",
+                   (row["id"], kind, target))
+    commands.label(f"{row['identifier']} linked to {label}")
+    commands.target("issues", row["id"])
+    commands.inverse("issues.unlink", row["id"], kind, target)
+
+
+@writer("write", module="issues")
+def unlink(db, issue_id: str, kind: str, target: str, *, now: datetime | None = None) -> None:
+    """Removes one Issue link; an absent link changes nothing. Local only (FR-IS-14)."""
+    row = find(db, issue_id)
+    if row is None:
+        raise KeyError(f"no Issue {issue_id}")
+    target = str(target or "").strip()
+    if kind == "organization":
+        target = target.lower()
+    label = next((l["label"] for l in links(db, row["id"]) if (l["kind"], l["target"]) == (kind, target)), target)
+    with inbox._write_snapshot(db):
+        gone = db.execute("DELETE FROM issue_links WHERE issue_id = ? AND kind = ? AND target = ?",
+                          (row["id"], kind, target)).rowcount
+    commands.label(f"{row['identifier']} unlinked from {label}")
+    commands.target("issues", row["id"])
+    if gone:
+        commands.inverse("issues.link", row["id"], kind, target)
+    else:
+        commands.not_undoable("there was no such link")
+
+
+def links(db, issue_id: str) -> list[dict]:
+    """An Issue's links, Organizations then People, each with its `kind`, `target` and `label` (name)."""
+    return [{k: r[k] for k in ("kind", "target", "label")}
+            for r in db.execute(_LINKS + " WHERE l.issue_id = ? ORDER BY l.kind, label", (issue_id,))]
+
+
+def link_candidates(db, text: str, limit: int = 20) -> list[tuple[str, str]]:
+    """What an Issue can link to for typed text: Organizations whose domain or name contains it, then the People
+    inbox.find_people finds, as ("organization:DOMAIN" or "person:ID", label) pairs."""
+    text = (text or "").strip()
+    if not text:
+        return []
+    orgs = [(f"organization:{r['domain']}", f"Organization · {r['name'] or r['domain']} ({r['domain']})")
+            for r in db.execute("SELECT domain, name FROM organizations WHERE instr(lower(domain), lower(?)) > 0"
+                                " OR instr(lower(name), lower(?)) > 0 ORDER BY name, domain LIMIT ?", (text, text, limit))]
+    return orgs + [(f"person:{pid}", f"Person · {name}") for pid, name in inbox.find_people(db, text, limit)]
+
+
+def linked(db, kind: str, target: str) -> list[dict]:
+    """The open Issues linked to one Organization (domain) or Person (id), by identifier (FR-IS-15)."""
+    ids = {r[0] for r in db.execute("SELECT issue_id FROM issue_links WHERE kind = ? AND target = ?", (kind, target))}
+    return [i for i in issues(db) if i["id"] in ids and _open(i)] if ids else []
 
 
 def _feasibility(i: dict, room, day0: date, c: dict) -> float:

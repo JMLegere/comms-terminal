@@ -3829,11 +3829,7 @@ class OrganizationPage(ThreadListPage):
         emails = [i["value"] for p in people for i in p["identities"] if i["kind"] == "email"]
         o = self.org()
         pipe = pipeline_section(self.app.db, o["id"]) if o else ""  # empty while Pipelines is off (ADR 0017)
-        self.app.main.show_side((pipe + "\n\n" if pipe else "") + "\n\n".join(
-            f"[@click=app.open_person({p['id']!r})][b underline]{escape(p['name'])}[/][/]\n"
-            + "\n".join(f"[#928374]{ICON[IDENTITY_ICON[i['kind']]]} {escape(i['value'])}[/]"
-                        for i in p["identities"])
-            for p in people) or "[#928374]No people yet.[/]", tana=(emails, [self.domain]))
+        self.app.main.show_side(org_side_markup(self.app.db, self.domain, people, pipe), tana=(emails, [self.domain]))
 
 
 # --- Pipelines (ADR 0006; docs/design/console.md § Pipeline) ------------------------------------------------
@@ -4243,6 +4239,8 @@ def person_rest(db, p: dict, modules) -> str:
         out += ["", section]
     if "cases" in modules:
         out += ["", f"[{grey}]{ICON['cases']} cases[/]", escape(", ".join(p["cases"])) or f"[{grey}]none yet[/]"]
+    if "issues" in modules:
+        out += ["", linked_issues_markup(db, "person", p["id"])]
     out += ["", f"[{grey}]{ICON['threads']} timeline[/]"]
     items = inbox.person_timeline(db, p["id"], [t.id for t in p["threads"]])
     for it in items:
@@ -6743,11 +6741,35 @@ def issue_markup(i: dict) -> str:
         lines.append(f"[{red}]{escape(i['not_saved'])}[/]")
     if i.get("url"):
         lines.append(f"[link='{render.target(i['url'])}']{escape(i['url'])}[/link]")
+    lines.append(f"[{grey}]Linked[/]  " + (", ".join(
+        f"[@click=app.open_{'org' if l['kind'] == 'organization' else 'person'}({l['target']!r})]"
+        f"[underline]{escape(l['label'])}[/][/]" for l in i.get("links") or []) or f"[{grey}]nothing yet · l links[/]"))
     lines += ["", f"[{grey}]p plan Issues · w day · f pin · s status · i priority · e estimate · d due · t title"
-                  " · n new · o open in Linear · v display · z undo[/]"]
+                  " · l link · n new · o open in Linear · v display · z undo[/]"]
     if i.get("description"):
         lines += ["", escape(i["description"])]
     return "\n".join(lines)
+
+
+def linked_issues_markup(db, kind: str, target: str) -> str:
+    """The open Issues linked to an Organization or a Person (FR-IS-15), for its page in the Console and the App."""
+    grey = "#928374"
+    rows = issues.linked(db, kind, target)
+    return "\n".join([f"[{grey}]{ICON['issues']} issues[/]"] + [
+        f"[@click=app.open_issue({i['id']!r})][{grey}]{escape(i['identifier'])}[/] [underline]{escape(i['title'])}[/][/]"
+        for i in rows] + ([] if rows else [f"[{grey}]none linked · l on an Issue links one[/]"]))
+
+
+def org_side_markup(db, domain: str, people: list[dict], pipe: str) -> str:
+    """An Organization's right pane: its Pipeline section, its People with their Identities, and its linked
+    Issues while the Issues Module is on (the Console's OrganizationPage and the App's organization.page)."""
+    out = (pipe + "\n\n" if pipe else "") + ("\n\n".join(
+        f"[@click=app.open_person({p['id']!r})][b underline]{escape(p['name'])}[/][/]\n"
+        + "\n".join(f"[#928374]{ICON[IDENTITY_ICON[i['kind']]]} {escape(i['value'])}[/]" for i in p["identities"])
+        for p in people) or "[#928374]No people yet.[/]")
+    if "issues" in inbox.modules_on(db):
+        out += "\n\n" + linked_issues_markup(db, "organization", domain)
+    return out
 
 
 class IssuesPage(Page):
@@ -6763,20 +6785,20 @@ class IssuesPage(Page):
                 Binding("p", "plan_all", "plan"), Binding("w", "plan", "day"), Binding("f", "pin", "pin"),
                 Binding("s", "status", "status"), Binding("i", "priority", show=False),
                 Binding("e", "estimate", show=False), Binding("d", "due", show=False), Binding("t", "title", show=False),
-                Binding("n", "new", "new"), Binding("o", "open_link", show=False), Binding("v", "display", "display"),
-                Binding("z", "undo_issue", show=False)]
+                Binding("l", "links", "link"), Binding("n", "new", "new"), Binding("o", "open_link", show=False),
+                Binding("v", "display", "display"), Binding("z", "undo_issue", show=False)]
     today = False
 
-    def __init__(self, today: bool = False):
+    def __init__(self, today: bool = False, select: str | None = None):
         super().__init__()
-        self.today, self.items = today, []
+        self.today, self.items, self.select = today, [], select
 
     def compose(self):
         yield ClickTable(id="table", cursor_type="row", show_header=False)
         yield Static(id="below")
 
     def on_mount(self):
-        self.refresh_data()
+        self.refresh_data(self.select)
 
     def selectable_rows(self):
         return [n for n, (kind, _) in enumerate(self.items) if kind == "issue"]
@@ -6966,6 +6988,43 @@ class IssuesPage(Page):
 
     def action_title(self):
         self.ask_field("title", "Title", "the new title", lambda t: t)
+
+    def action_links(self):
+        """l: link the Issue to an Organization or a Person, or remove one of its Issue links (FR-IS-14)."""
+        i = self.selected()
+        if i is None:
+            return
+        names = {f"{l['kind']}:{l['target']}": l["label"] for l in i.get("links") or []}
+
+        def write(fn, value, label, verb):
+            kind, target = value.split(":", 1)
+            try:
+                fn(self.app.db, i["id"], kind, target, now=clock.now())
+            except (KeyError, ValueError, inbox.ModuleDisabled) as e:
+                return self.app.notify(str(e.args[0] if e.args else e), severity="error")
+            self.app.offer_undo(f"{i['identifier']}: {verb} {label}")
+            self.refresh_data(i["id"])
+
+        def found(text):
+            if not text:
+                return
+            matches = issues.link_candidates(self.app.db, text)
+            if not matches:
+                return self.app.notify(f"No Organization or Person matches {text}.", severity="error")
+            if len(matches) == 1:
+                return write(issues.link, matches[0][0], matches[0][1].split(" · ", 1)[1], "linked to")
+            labels = dict(matches)
+            self.app.push_screen(Pick(f"Link {i['identifier']} to", [(v, escape(l)) for v, l in matches]),
+                                 lambda v: v and write(issues.link, v, labels[v].split(" · ", 1)[1], "linked to"))
+
+        def picked(choice):
+            if choice == "add":
+                self.app.push_screen(Ask(f"Link {i['identifier']} to", "an Organization or a Person: name, domain, "
+                                         "email address or phone number"), found)
+            elif choice:
+                write(issues.unlink, choice, names[choice], "unlinked from")
+        self.app.push_screen(Pick(f"Links · {i['identifier']}", [("add", "+ link an Organization or Person…")] + [
+            (v, f"− unlink {escape(n)}") for v, n in names.items()]), picked)
 
     def action_new(self):
         teams = self.app.db.execute("SELECT DISTINCT team_id, json_extract(data, '$.team_key') AS key FROM issues"
@@ -9007,6 +9066,9 @@ class Console(App):
 
     def action_open_org(self, domain):
         self.main.open(lambda: OrganizationPage(domain))
+
+    def action_open_issue(self, issue_id):
+        self.main.open(lambda: IssuesPage(select=issue_id))
 
     def action_open_case(self, case_id):
         self.main.open(lambda: CasePage(case_id))

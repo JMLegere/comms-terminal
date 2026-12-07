@@ -27,7 +27,7 @@ from typing import Protocol, Sequence
 from . import clock, commands, files, platforms, render
 from .writers import writer
 
-SCHEMA_VERSION = 51
+SCHEMA_VERSION = 52
 WAIT = timedelta(days=4)  # Waiting for them ends after this with no reply: back to Todo to follow up (#116)
 EMAIL_CONFIRMATION_PENDING = "Email confirmation pending; wait for its sent receipt before replying."
 NO_BCC = "Only an email New Thread Draft has Bcc; a Reply Draft, SMS or Slack Draft has none."
@@ -1050,6 +1050,13 @@ BEGIN
   SELECT RAISE(ABORT, 'Promise changes are append-only');
 END;"""
 
+MIGRATIONS[52] = """CREATE TABLE issue_links (  -- Jeremy's Issue links to Organizations and People; local only, never sent (ADR 0019)
+  issue_id TEXT NOT NULL REFERENCES issues (id) ON DELETE CASCADE,
+  kind     TEXT NOT NULL CHECK (kind IN ('organization', 'person')),
+  target   TEXT NOT NULL,  -- the Organization's domain, or the Person's id
+  PRIMARY KEY (issue_id, kind, target)
+) STRICT;
+CREATE INDEX issue_links_target ON issue_links (kind, target);"""
 
 class SendUnknown(SendFailed):
     """The provider may or may not have sent the message (timeout, lost response, crash before recording)."""
@@ -2239,6 +2246,8 @@ def merge_persons(db, keep: int, drop: int, *, now: datetime | None = None) -> N
         db.execute("UPDATE OR IGNORE memberships SET person_id = ? WHERE person_id = ?", (keep, drop))
         db.execute("DELETE FROM memberships WHERE person_id = ?", (drop,))  # keep's own change wins
         db.execute("UPDATE pipeline_log SET person_id = ? WHERE person_id = ?", (keep, drop))  # ADR 0016
+        db.execute("UPDATE OR IGNORE issue_links SET target = ? WHERE kind = 'person' AND target = ?", (keep, drop))
+        db.execute("DELETE FROM issue_links WHERE kind = 'person' AND target = ?", (drop,))  # keep already had it
         from . import sequences
         sequences.merge_people(db, keep, drop, now=now)
         db.execute("DELETE FROM persons WHERE id = ?", (drop,))
@@ -2251,6 +2260,7 @@ def merge_persons(db, keep: int, drop: int, *, now: datetime | None = None) -> N
 
 MERGED = {"identities": "person_id = :drop", "memberships": "person_id IN (:keep, :drop)",
           "enrollments": "person_id IN (:keep, :drop)",
+          "issue_links": "kind = 'person' AND target IN (:keep, :drop)",
           "composition_drafts": "task_id IN (SELECT t.id FROM tasks t JOIN enrollments e ON e.id = t.enrollment_id"
                                 " WHERE e.person_id = :drop)"}
 
@@ -2267,7 +2277,7 @@ def _merge_rows(db, keep, drop) -> dict:
 @writer("write")
 def unmerge_persons(db, rows: dict, *, now: datetime | None = None) -> None:
     """Undo of merge_persons: the dropped Person back with its Identities, Memberships, Enrollments, Pipeline
-    entries and the Task Drafts the merge removed; the kept Person's name and Memberships as they were."""
+    entries, Issue links and the Task Drafts the merge removed; the kept Person's name and Memberships as they were."""
     keep, drop = rows["persons"]
     commands.label(f"Unmerged {drop['display_name']} from {keep['display_name']}")
     commands.not_undoable("it is an undo")
@@ -2278,8 +2288,10 @@ def unmerge_persons(db, rows: dict, *, now: datetime | None = None) -> None:
         for r in rows["identities"]:
             db.execute("UPDATE identities SET person_id = ? WHERE id = ?", (drop["id"], r["id"]))
         db.execute("DELETE FROM memberships WHERE person_id IN (?, ?)", (keep["id"], drop["id"]))
-        for t in ("memberships", "enrollments", "composition_drafts"):
-            for r in rows[t]:
+        if "issue_links" in rows:  # a merge recorded before Issue links carries none
+            db.execute("DELETE FROM issue_links WHERE kind = 'person' AND target IN (?, ?)", (keep["id"], drop["id"]))
+        for t in ("memberships", "enrollments", "composition_drafts", "issue_links"):
+            for r in rows.get(t, []):
                 _put_row(db, t, r)
         for i in rows["pipeline_log"]:
             db.execute("UPDATE pipeline_log SET person_id = ? WHERE id = ?", (drop["id"], i))

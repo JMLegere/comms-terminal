@@ -1,6 +1,7 @@
 // One Issue in the right pane, as the Console's issue_markup (ADR 0019, PRD FR-UI-1): its fields, warnings, a refused
 // change ("Not saved: …") and its description. Its keys change it through the Action Queue (ADR 0020): p plan (local
-// only), s status, i priority, e estimate, d due, t title, o opens it in Linear, y copies it as Markdown for an agent; z undoes the last change (nav's undo).
+// only), s status, i priority, e estimate, d due, t title, l links it to an Organization or Person (local only, FR-IS-14),
+// o opens it in Linear, y copies it as Markdown for an agent; z undoes the last change (nav's undo).
 // Shared "issue" names the Issue; the Issues page and Today's issues pane set it.
 import { View, div } from "gpui-kit";
 import { v_flex, h_flex } from "gpui-base";
@@ -70,7 +71,7 @@ export default class Issue extends View {
     if (shared("focus") !== "detail" || !this.issue) return;
     setShared("target", { col: "detail", label: `Issue · ${this.issue.identifier} ${this.issue.title}`,
       keys: [["p", "plan"], ["w", "day"], ["f", "pin"], ["s", "status"], ["i", "priority"], ["e", "estimate"], ["d", "due"],
-        ["t", "title"], ["o", "open"], ["y", "copy"]] });
+        ["t", "title"], ["l", "link"], ["o", "open"], ["y", "copy"]] });
   }
 
   /** One field set through the Action Queue: shown at once; z sends the old value back. */
@@ -81,6 +82,18 @@ export default class Issue extends View {
       if (action) {
         toast(`${i.identifier}: ${what}. Linear updates in a moment · z undoes`);
       }
+    } catch (e) {
+      toast(String(e).replace(/^Error: /, ""), "error");
+    }
+  }
+
+  /** An Issue link written (`link`) or removed (`unlink`) at once, locally; z puts it back (the Console's write). */
+  async link(verb, value, label) {
+    const i = this.issue;
+    const at = value.indexOf(":");
+    try {
+      await call(`command.issues.${verb}`, { issue_id: i.id, kind: value.slice(0, at), target: value.slice(at + 1) });
+      toast(`${i.identifier}: ${verb === "link" ? "linked to" : "unlinked from"} ${label} · z undoes`);
     } catch (e) {
       toast(String(e).replace(/^Error: /, ""), "error");
     }
@@ -156,6 +169,31 @@ export default class Issue extends View {
       }
       case "title": return this.ask(`Title of ${i.identifier}`, i.title, "title_set");
       case "title_set": return answer.text.trim() && cx.spawn(async () => this.change({ title: answer.text.trim() }, "title changed"));
+      case "links": // l: link to an Organization or Person, or remove an Issue link (FR-IS-14); local, z undoes
+        setShared("picker", { title: `Links · ${i.identifier}`, reply: "issue.links_picked",
+          options: [{ value: "add", label: "+ link an Organization or Person…" },
+            ...(i.links ?? []).map((l) => ({ value: `${l.kind}:${l.target}`, label: `− unlink ${l.label}` }))] });
+        return run("overlay.open");
+      case "links_picked": {
+        if (answer.value === "add") return this.ask(`Link ${i.identifier} to`, "an Organization or a Person: name, domain, email address or phone number", "links_typed");
+        const l = (i.links ?? []).find((x) => `${x.kind}:${x.target}` === answer.value);
+        return l && cx.spawn(async () => this.link("unlink", answer.value, l.label));
+      }
+      case "links_typed":
+        if (!answer.text) return;
+        return cx.spawn(async () => {
+          const matches = await call("issue.link_find", { text: answer.text }).catch(() => []);
+          if (!matches.length) return toast(`No Organization or Person matches ${answer.text}.`, "error");
+          if (matches.length === 1) return this.link("link", matches[0][0], matches[0][1].split(" · ").slice(1).join(" · "));
+          this.matches = matches;
+          setShared("picker", { title: `Link ${i.identifier} to`, reply: "issue.links_chosen",
+            options: matches.map(([value, label]) => ({ value, label })) });
+          run("overlay.open");
+        });
+      case "links_chosen": {
+        const m = (this.matches ?? []).find(([v]) => v === answer.value);
+        return m && cx.spawn(async () => this.link("link", m[0], m[1].split(" · ").slice(1).join(" · ")));
+      }
       case "open": return i.url ? open(i.url) : toast("No Linear link yet: it arrives when Linear confirms.");
       case "copy":
         return cx.spawn(async (cx) => {

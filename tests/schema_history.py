@@ -59,6 +59,7 @@ def _undo_promise_work_log_sql() -> str:
 
 
 UNDO = {
+    52: "DROP TABLE issue_links;",
     51: _undo_promise_work_log_sql(),
     50: "ALTER TABLE composition_drafts DROP COLUMN reply_to_activity_id;",
     49: """CREATE TABLE promise_alerts_old (  -- the one SMS per item when it first goes At risk (FR-PR-18, ADR 0026); never again
