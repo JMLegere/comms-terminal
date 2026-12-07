@@ -1619,6 +1619,48 @@
    }
   },
   {
+   "name": "command.issues.link",
+   "summary": "The issues.link writer (write).",
+   "params": [
+    {
+     "name": "issue_id",
+     "required": true,
+     "schema": {}
+    },
+    {
+     "name": "kind",
+     "required": true,
+     "schema": {}
+    },
+    {
+     "name": "target",
+     "required": true,
+     "schema": {}
+    },
+    {
+     "name": "now",
+     "required": false,
+     "schema": {}
+    },
+    {
+     "name": "origin",
+     "required": false,
+     "schema": {
+      "enum": [
+       "view",
+       "panel"
+      ]
+     },
+     "summary": "view or panel; panel when omitted"
+    }
+   ],
+   "x-panel": true,
+   "result": {
+    "name": "result",
+    "schema": {}
+   }
+  },
+  {
    "name": "command.issues.pin",
    "summary": "The issues.pin writer (write).",
    "params": [
@@ -1783,6 +1825,48 @@
     }
    ],
    "x-panel": false,
+   "result": {
+    "name": "result",
+    "schema": {}
+   }
+  },
+  {
+   "name": "command.issues.unlink",
+   "summary": "The issues.unlink writer (write).",
+   "params": [
+    {
+     "name": "issue_id",
+     "required": true,
+     "schema": {}
+    },
+    {
+     "name": "kind",
+     "required": true,
+     "schema": {}
+    },
+    {
+     "name": "target",
+     "required": true,
+     "schema": {}
+    },
+    {
+     "name": "now",
+     "required": false,
+     "schema": {}
+    },
+    {
+     "name": "origin",
+     "required": false,
+     "schema": {
+      "enum": [
+       "view",
+       "panel"
+      ]
+     },
+     "summary": "view or panel; panel when omitted"
+    }
+   ],
+   "x-panel": true,
    "result": {
     "name": "result",
     "schema": {}
@@ -3828,6 +3912,34 @@
    }
   },
   {
+   "name": "issue.link_find",
+   "summary": "What an Issue can link to for typed text (FR-IS-14): Organizations, then People, as [value, label] pairs; a value is \"organization:<domain>\" or \"person:<id>\".",
+   "params": [
+    {
+     "name": "text",
+     "required": true,
+     "schema": {
+      "type": "string"
+     }
+    },
+    {
+     "name": "origin",
+     "required": false,
+     "schema": {
+      "enum": [
+       "view",
+       "panel"
+      ]
+     },
+     "summary": "view or panel; panel when omitted"
+    }
+   ],
+   "result": {
+    "name": "result",
+    "schema": {}
+   }
+  },
+  {
    "name": "issue.markdown",
    "summary": "One Issue as the Markdown `comms-terminal issue` prints, for an agent.",
    "params": [
@@ -3976,7 +4088,7 @@
   },
   {
    "name": "organization.page",
-   "summary": "One Organization by its domain; and as the Console's OrganizationPage shows it: `side` (its Pipeline section and People with their identities) as segment lines, `org` (id, name, domain), `emails` for its Context sections, and `stages`: the Pipelines it holds a Stage in, its current Stage in each, every Pipeline's Stages and names.",
+   "summary": "One Organization by its domain; and as the Console's OrganizationPage shows it: `side` (its Pipeline section, People with their identities, and linked Issues) as segment lines, `org` (id, name, domain), `emails` for its Context sections, `issues`: the open Issues linked to it (FR-IS-15), and `stages`: the Pipelines it holds a Stage in, its current Stage in each, every Pipeline's Stages and names.",
    "params": [
     {
      "name": "domain",
@@ -4130,7 +4242,7 @@
   },
   {
    "name": "person.page",
-   "summary": "One Person: Identities, Threads, Organizations and Enrollments; and as the Console's PersonPage draws it, the `head` and the `rest` (tui.person_rest: Organizations, Sections, Cases, then the timeline) as segment lines, the `orgs` ids for its links, and the `emails` and `domains` for its Context sections.",
+   "summary": "One Person: Identities, Threads, Organizations and Enrollments; and as the Console's PersonPage draws it, the `head` and the `rest` (tui.person_rest: Organizations, Sections, Cases, linked Issues, then the timeline) as segment lines, the `orgs` ids for its links, the `emails` and `domains` for its Context sections, and `issues`: the open Issues linked to them (FR-IS-15).",
    "params": [
     {
      "name": "person_id",

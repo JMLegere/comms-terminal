@@ -488,8 +488,8 @@ def _today_promise_thread(core, db, promise_id, thread_id):
 
 def segments(markup: str | Text) -> list:
     """Console markup or assembled text as lines of [text, colour or null, bold, link or null] segments.
-    A link is "person:<id>", "org:<domain>", "thread:<id>" (the Console's open_person, open_org and open_thread)
-    or a URL."""
+    A link is "person:<id>", "org:<domain>", "thread:<id>", "issue:<id>" (the Console's open_person, open_org,
+    open_thread and open_issue) or a URL."""
     import re
 
     from rich.console import Console
@@ -498,9 +498,10 @@ def segments(markup: str | Text) -> list:
 
     def link(s):
         click = (s.meta or {}).get("@click") if s else None
-        if click and (m := re.match(r"app\.open_(person|org|thread)\('?([^')]*)'?\)", click if isinstance(click, str) else "")):
+        if click and (m := re.match(r"app\.open_(person|org|thread|issue)\('?([^')]*)'?\)", click if isinstance(click, str) else "")):
             return f"{m[1]}:{m[2]}"
-        if isinstance(click, tuple) and click and click[0] in ("app.open_person", "app.open_org", "app.open_thread"):
+        if isinstance(click, tuple) and click and click[0] in ("app.open_person", "app.open_org", "app.open_thread",
+                                                                "app.open_issue"):
             return f"{click[0][9:]}:{click[1][0] if click[1] else ''}"
         return s.link if s and s.link else None
 
@@ -684,6 +685,14 @@ def _history(core, db, service):
     return commands.history(db, service=service)
 
 
+@query("issue.link_find", text="string")
+def _issue_link_find(core, db, text):
+    """What an Issue can link to for typed text (FR-IS-14): Organizations, then People, as [value, label] pairs; a
+    value is "organization:<domain>" or "person:<id>"."""
+    from . import issues
+    return [list(m) for m in issues.link_candidates(db, text)]
+
+
 @query("issue.markdown", issue_id="string")
 def _issue_markdown(core, db, issue_id):
     """One Issue as the Markdown `comms-terminal issue` prints, for an agent."""
@@ -813,8 +822,9 @@ def _merge_preview(core, db, keep, drop):
 @query("person.page", person_id="string")
 def _person(core, db, person_id):
     """One Person: Identities, Threads, Organizations and Enrollments; and as the Console's PersonPage draws it, the
-    `head` and the `rest` (tui.person_rest: Organizations, Sections, Cases, then the timeline) as segment lines, the `orgs` ids for its
-    links, and the `emails` and `domains` for its Context sections."""
+    `head` and the `rest` (tui.person_rest: Organizations, Sections, Cases, linked Issues, then the timeline) as segment lines, the `orgs` ids for its
+    links, the `emails` and `domains` for its Context sections, and `issues`: the open Issues linked to them (FR-IS-15)."""
+    from . import issues
     from .tui import ICON, escape, person_rest
     p = inbox.person_view(db, person_id)
     on = inbox.modules_on(db)  # an off Module's sections are not drawn (ADR 0017)
@@ -825,7 +835,8 @@ def _person(core, db, person_id):
             "head": segments(f"[b #45707a]{ICON['person']} {escape(p['name'])}[/]\n\n[#928374]{ICON['identity']} identities[/]"),
             "rest": segments(rest), "orgs": _org_ids(db, p["organizations"]),
             "emails": [i["value"] for i in p["identities"] if i["kind"] == "email"], "domains": p["organizations"],
-            "stages": _stages_of(current, pipeline.PEOPLE)}
+            "stages": _stages_of(current, pipeline.PEOPLE),
+            "issues": issues.linked(db, "person", person_id) if "issues" in on else []}
 
 
 def _stages_of(current: dict, pipelines) -> dict:
@@ -857,21 +868,21 @@ def _organizations(core, db):
 
 @query("organization.page", domain="string")
 def _organization(core, db, domain):
-    """One Organization by its domain; and as the Console's OrganizationPage shows it: `side` (its Pipeline section and
-    People with their identities) as segment lines, `org` (id, name, domain), `emails` for its Context sections, and
-    `stages`: the Pipelines it holds a Stage in, its current Stage in each, every Pipeline's Stages and names."""
-    from .tui import ICON, IDENTITY_ICON, escape, pipeline_section
+    """One Organization by its domain; and as the Console's OrganizationPage shows it: `side` (its Pipeline section,
+    People with their identities, and linked Issues) as segment lines, `org` (id, name, domain), `emails` for its
+    Context sections, `issues`: the open Issues linked to it (FR-IS-15), and `stages`: the Pipelines it holds a Stage
+    in, its current Stage in each, every Pipeline's Stages and names."""
+    from . import issues
+    from .tui import org_side_markup, pipeline_section
     v = inbox.organization_view(db, domain)
     r = db.execute("SELECT id, domain, name FROM organizations WHERE domain = ?", (domain,)).fetchone()
     o = dict(r) if r else None
     people = v["people"]
     pipe = pipeline_section(db, o["id"]) if o else ""  # empty while Pipelines is off (ADR 0017)
-    side = (pipe + "\n\n" if pipe else "") + ("\n\n".join(
-        f"[@click=app.open_person({p['id']!r})][b underline]{escape(p['name'])}[/][/]\n"
-        + "\n".join(f"[#928374]{ICON[IDENTITY_ICON[i['kind']]]} {escape(i['value'])}[/]" for i in p["identities"])
-        for p in people) or "[#928374]No people yet.[/]")
+    side = org_side_markup(db, domain, people, pipe)
     current = pipeline.current(db, o["id"]) if o and pipe else {}
     return v | {"side": segments(side), "org": o,
+                "issues": issues.linked(db, "organization", domain) if "issues" in inbox.modules_on(db) else [],
                 "emails": [i["value"] for p in people for i in p["identities"] if i["kind"] == "email"],
                 "stages": _stages_of(current, (pipeline.REVENUE,))}
 

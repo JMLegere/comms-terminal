@@ -7,7 +7,10 @@ Feature: Issues
   planned too far out for their urgency, oversized Issues, and Unplanned Issues due soon. Plan Issues
   (issues.plan_all, ADR 0023; FR-PL-1–18 in .agents/prd/2026-11-09-plan-issues.md) gives every open Issue that is
   not Pinned a Planned day, most urgent first, filling each workday up to its Day Capacity; today's capacity ends
-  at 18:00. Today (issues.view with today) lists Overdue Issues and today's Issues. Linear here is a fake that
+  at 18:00. Today (issues.view with today) lists Overdue Issues and today's Issues. Link (issues.link) and Unlink
+  (issues.unlink) set Issue links to an Organization (by Domain) or a Person; they never go to Linear. Organization
+  Page (core organization.page) and Person Page (core person.page) list the open Issues linked to them. Merge People
+  (inbox.merge_persons) joins two People. Linear here is a fake that
   records each request; nothing reaches Linear. Times are Jeremy's (Halifax); "Monday" is 2026-11-09 and it is
   10:00 unless a step says otherwise, "Tuesday" 2026-11-10, "Wednesday" 2026-11-11, "Friday" 2026-11-13, "last
   Friday" 2026-11-06.
@@ -132,3 +135,33 @@ Feature: Issues
     When Warnings are read on Monday
     Then "BIZ-8" has the warning "Due soon and Unplanned"
     And "BIZ-9" has no warning
+
+  @AS-IQ-12 @FR-IS-14 @FR-IS-15
+  Scenario: An Issue linked to an Organization and a Person shows on both pages
+    Given an Issue "BIZ-20 Send the Acme renewal" assigned to Jeremy
+    And a Person "Ana Ruiz" with the address "ana@acme.com"
+    When Jeremy links "BIZ-20" to the Organization "acme.com"
+    And Jeremy links "BIZ-20" to the Person "Ana Ruiz"
+    Then "BIZ-20" has the Issue links "organization acme.com" and "person Ana Ruiz"
+    And the Organization Page for "acme.com" lists "BIZ-20"
+    And the Person Page for "Ana Ruiz" lists "BIZ-20"
+    And Linear received no request
+
+  @AS-IQ-13 @FR-IS-14
+  Scenario: Undo puts back a removed Issue link
+    Given an Issue "BIZ-21 Acme security review" assigned to Jeremy
+    And a Person "Ana Ruiz" with the address "ana@acme.com"
+    And Jeremy links "BIZ-21" to the Organization "acme.com"
+    When Jeremy unlinks "BIZ-21" from the Organization "acme.com"
+    Then "BIZ-21" has no Issue links
+    When Jeremy presses Undo
+    Then "BIZ-21" has the Issue links "organization acme.com"
+
+  @AS-IQ-14 @FR-IS-15
+  Scenario: Merging People keeps the Issue link on the kept Person
+    Given an Issue "BIZ-22 Call Ana back" assigned to Jeremy
+    And a Person "Ana Ruiz" with the address "ana@acme.com"
+    And a Person "Ana R" with the address "ana.ruiz@gmail.com"
+    And Jeremy links "BIZ-22" to the Person "Ana R"
+    When Jeremy merges "Ana R" into "Ana Ruiz"
+    Then "BIZ-22" has the Issue links "person Ana Ruiz"

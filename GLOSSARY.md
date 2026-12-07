@@ -438,6 +438,10 @@ _Avoid_: Task (that is a Sequence Task), Case, Ticket, To-do
 A Connection to a tracker that is the source of truth for Issues, with changes going both ways: Linear now, Jira later. Each has its own estimate unit.
 _Avoid_: Issue provider, Context connection (read-only), Integration
 
+**Issue link**:
+Jeremy's own connection from an Issue to an Organization or a Person it concerns. Local like the Planned day: the Platform never sees it. The Issue shows its Issue links, and the Organization's or Person's page lists the open Issues linked to it.
+_Avoid_: Customer request (that is Linear's), Relation (Linear's blocks and related), Tag
+
 **Planned day**:
 The day an Issue is to be worked, set by Plan Issues or by Jeremy. It lives only in Comms Terminal, is never sent to the Issue's Platform, and is never the Issue's due date. An unfinished Issue keeps a passed Planned day until the next Plan Issues.
 _Avoid_: Scheduled date, Do date, Due date (for this), Day plan (there is none: a day's Issues are just the Issues with that Planned day)

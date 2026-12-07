@@ -46,6 +46,8 @@ COMMANDS = {
     "issues.plan": "issue ID --plan",
     "issues.plan_all": "issues plan",
     "issues.pin": "issue ID --pin/--unpin",
+    "issues.link": "issue ID --link org:DOMAIN|person:WHO",
+    "issues.unlink": "issue ID --unlink org:DOMAIN|person:WHO",
     "issues.set_urgency": "urgency set",
     "issues.update": "issue ID --title/--description/--status/--priority/--estimate/--due",
     "pipeline.set_stage": "pipeline stage",
@@ -308,6 +310,11 @@ def add_parsers(sub):
     pin = t.add_mutually_exclusive_group()
     pin.add_argument("--pin", action="store_true", help="Plan Issues leaves it alone (local only)")
     pin.add_argument("--unpin", action="store_true", help="Plan Issues may move it again")
+    t.add_argument("--link", action="append", default=[], metavar="org:DOMAIN|person:WHO",
+                   help="an Issue link to an Organization or a Person (id, email, phone or exact name); repeat for"
+                        " more (local only)")
+    t.add_argument("--unlink", action="append", default=[], metavar="org:DOMAIN|person:WHO",
+                   help="remove an Issue link (local only)")
     t = sub.add_parser("promises", help="owed Promises by section (ADR 0024): Overdue, Urgent, At risk, Today, This week,"
                                         " Later, Tentative; --json for the whole view")
     t.add_argument("--json", action="store_true")
@@ -390,7 +397,29 @@ def issue_markdown(i: dict) -> str:
         lines.append(f"- {i['not_saved']}")
     if i.get("url"):
         lines.append(f"- {i['url']}")
+    if i.get("links"):
+        lines.append("- Linked: " + ", ".join(
+            f"{l['label']} (org:{l['target']})" if l["kind"] == "organization" else f"{l['label']} (person:{l['target']})"
+            for l in i["links"]))
     return "\n".join(lines + (["", i["description"]] if i.get("description") else [])) + "\n"
+
+
+def link_target(db, spec: str) -> tuple[str, str]:
+    """`org:DOMAIN` or `person:WHO` (a Person id, an Identity, or one exact name) as an Issue link's kind and target."""
+    kind, _, who = (spec or "").partition(":")
+    who = who.strip()
+    if kind == "org" and who:
+        return "organization", who.lower()
+    if kind == "person" and who:
+        if db.execute("SELECT 1 FROM persons WHERE id = ?", (who,)).fetchone():
+            return "person", who
+        found = inbox.find_people(db, who)
+        exact = [m for m in found if m[1].casefold() == who.casefold()] or found
+        if len(exact) == 1:
+            return "person", exact[0][0]
+        raise ValueError(f"person:{who} matches {len(exact)} People" + (": " + ", ".join(
+            f"{n} ({i})" for i, n in exact[:10]) if exact else "") + "; give the Person id")
+    raise ValueError(f"an Issue link is org:DOMAIN or person:WHO, not {spec!r}")
 
 
 def issue_cmd(db, a) -> str:
@@ -416,6 +445,10 @@ def issue_cmd(db, a) -> str:
                     now=clock.now())
     if getattr(a, "pin", False) or getattr(a, "unpin", False):
         issues.pin(db, row["id"], bool(a.pin), now=clock.now())
+    for spec in getattr(a, "unlink", None) or []:
+        issues.unlink(db, row["id"], *link_target(db, spec), now=clock.now())
+    for spec in getattr(a, "link", None) or []:
+        issues.link(db, row["id"], *link_target(db, spec), now=clock.now())
     return issue_markdown(next(i for i in issues.issues(db) if i["id"] == row["id"]))
 
 

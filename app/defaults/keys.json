@@ -310,7 +310,7 @@
     "i": "issue.priority",
     "e": "issue.estimate",
     "d": "issue.due",
-    "t": "issue.title",
+    "t": "issue.title", "l": "issue.links",
     "o": "issue.open",
     "y": "issue.copy",
     "n": "issues.new",

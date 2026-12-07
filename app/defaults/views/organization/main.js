@@ -33,6 +33,7 @@ export function segLines(t, lines, key = "s", orgs = {}, nav = null) {
     const push = (entry) => { setShared("push", entry); run("nav.push"); };
     if (link.startsWith("person:")) push({ page: "person", person: link.slice(7) });
     else if (link.startsWith("org:")) push({ page: "organization", organization: { domain: link.slice(4), id: orgs[link.slice(4)] ?? null } });
+    else if (link.startsWith("issue:")) { setShared("issue", link.slice(6)); setShared("jump", { page: "issues" }); run("nav.jump"); }
     else if (enter || ev?.modifiers?.control || ev?.modifiers?.platform) open(link);
   };
   return (lines ?? []).map((segs, r) => (segs.length ? h_flex().w_full().gap(0).flex_wrap()

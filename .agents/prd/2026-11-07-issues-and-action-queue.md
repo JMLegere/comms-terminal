@@ -72,6 +72,8 @@ Status: **C** confirmed by Jeremy (G-number from design §2), **P** proposed her
 | FR-IS-11 | Jeremy and the CLI create Issues and update title, description, status (team picker), priority, estimate, due date. | C (G4, G5) | P3, P5 | `tests/test_issues.py`, `tests/test_cli_parity.py` |
 | FR-IS-12 | An Issue no longer assigned to Jeremy leaves the copy after its pending Actions finish. | C (discovery: follow Linear) | P2 | `tests/test_issues.py` |
 | FR-IS-13 | An Unplanned open Issue due within 7 days shows a due-soon warning on Today and the Issues page. | C (/ask: "Warn at 7 days") | P4, P5 | `tests/test_issues.py`, `features/issues.feature` |
+| FR-IS-14 | Jeremy and the CLI link an Issue to Organizations and People, and remove a link. An Issue link is local: instant, undoable, never sent to the Platform. | C (Jeremy, 2026-12-07; decision 62) | P8 | `tests/test_issues.py`, `features/issues.feature`, `tests/test_cli_parity.py` |
+| FR-IS-15 | An Issue shows its Issue links; an Organization's and a Person's page list the open Issues linked to them; merging People keeps the links on the kept Person. | C (decision 62) | P8 | `tests/test_issues.py`, `features/issues.feature` |
 | FR-AQ-1 | Every Action applies to the copy at once and is carried out by the Service in order per Connection. | C (G12, ADR 0020) | P3 | `tests/test_actions.py` (new) |
 | FR-AQ-2 | Refused: the Platform's value returns and the record shows "Not saved: reason". | C (ADR 0020) | P3 | `tests/test_actions.py` |
 | FR-AQ-3 | Refused sign-in (401/403): the Connection is marked broken (Problem); its Actions wait until a later success clears it. | C (G12) | P3 | `tests/test_actions.py` |
@@ -109,6 +111,9 @@ Status: **C** confirmed by Jeremy (G-number from design §2), **P** proposed her
 - **AS-IQ-9** A create times out; before sending it again the Action looks the Issue up by its id, finds it, and confirms: one Issue. (Revised 2026-11-07, decision 48.)
 - **AS-IQ-10** A Draft send with unknown outcome stays locked exactly as today, now listed on the Action Queue page.
 - **AS-IQ-11** An Unplanned Issue due in 5 days shows the due-soon warning; one due in 9 days does not.
+- **AS-IQ-12** Jeremy links BIZ-20 to an Organization and a Person; the Issue shows both; each page lists BIZ-20; Linear receives no request.
+- **AS-IQ-13** Jeremy removes an Issue link; undo puts it back.
+- **AS-IQ-14** Jeremy merges two People; an Issue linked to the dropped Person is linked to the kept one.
 
 ### States
 
@@ -222,6 +227,10 @@ Verify: existing suites `tests/test_invite_responses.py`, `tests/test_reactions.
 
 7.1 Jeremy creates a Linear key with Read and Write for Business and Engineering and installs it per runbook. 7.2 Jeremy adds the Linear webhook (Issues, both teams) to `/hooks/linear` with its signing secret. 7.3 Full `uv run pytest`; push to `main` only with "ship it"; watch `/var/lib/comms-terminal-deploy/status/deployment.json`. 7.4 Read back: Issue count matches `list_issues assignee=me`; one plan, one status change confirmed in Linear.
 
+### P8 — Issue links (FR-IS-14, FR-IS-15; decision 62)
+
+Scenarios AS-IQ-12–14 first. Migration 52 adds `issue_links` (Issue, kind `organization` or `person`, target: the domain or Person id). `issues.link` and `issues.unlink` are local writers with inverses; `inbox.merge_persons` moves a dropped Person's links. The Issue pane lists its links (Console and App, `l` adds or removes one); the Organization and Person pages list linked open Issues; `comms-terminal issue ID --link/--unlink org:DOMAIN|person:ID` and its Markdown show them. Gate: full suite, App view check and shot on Mani.
+
 ## 6. Risks, unknowns and approvals
 
 | Item | Impact | Evidence / status | Next | Owner | Blocks |
@@ -306,6 +315,7 @@ Verify: existing suites `tests/test_invite_responses.py`, `tests/test_reactions.
 | 59 | 2026-11-07 | The demo data (`scripts/seed_demo.py`) gains three synthetic Issues (none planned for today) and one refused change, so every Local API query answers on it | agent, implementation | done | — |
 | 60 | 2026-11-07 | P6 gate outcome: sends and Responds are journaled on the Action Queue (recorded running, then confirmed, refused or unknown; never resent by the runner) while still executing inline, so the send lock and every existing send and Respond test stay unchanged; Respond requests refused before Google write nothing, as before | agent, under the P6 gate (decision 35) | done | moving them to deferred optimistic execution |
 | 61 | 2026-11-07 | Slack reactions stay off the Action Queue: their tests require that a reaction call writes nothing to the database (`tests/test_reactions.py` dump checks), so the gate's switch-back applies | agent, under the P6 gate | done | FR-AQ-7 for reactions |
+| 62 | 2026-12-07 | "in comms terminal - add a link to issues that can connect them to other entities on the app like orgs and people". First cut: Issue links to Organizations (by domain) and People, set on the Issue page (`l`) and by the CLI, local like the Planned day (ADR 0019 amended), shown on the Issue and on the Organization and Person pages. Deferred: links to Cases and Threads, suggested links | Jeremy; first cut by agent | approved request; first cut proposed | — |
 
 ## 8. Work log
 
