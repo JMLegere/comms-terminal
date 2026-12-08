@@ -17,7 +17,7 @@ current, states, history, math, this_week, markdown.
 import math as _m
 import re
 from datetime import date, datetime, time, timedelta, timezone
-from statistics import median
+from statistics import quantiles
 from zoneinfo import ZoneInfo
 
 from . import calendar as cal, clock, commands, inbox
@@ -401,6 +401,14 @@ def unattended(db) -> list[dict]:
     return sorted(out, key=lambda o: o["name"].lower())
 
 
+def _p90(days):
+    """The 90th percentile, interpolated between the nearest stays (Jeremy, 2026-12-08: plan on slow deals, not
+    the typical one). None without data."""
+    if len(days) < 2:
+        return days[0] if days else None
+    return quantiles(days, n=10, method="inclusive")[-1]
+
+
 def _measure(pipeline, rows, reached, ends, now, window):
     """Rates, Times in Stage, weekly entries, and annualized GRR and expansion for Organizations active in the
     window: (rates, times, entries, grr, expansion)."""
@@ -423,7 +431,7 @@ def _measure(pipeline, rows, reached, ends, now, window):
             span = (t1 - t0).total_seconds() / 86400
             skipped = i + 1 in reached[o] and reached[o][i + 1] == t0
             days.append(0 if skipped else max(1, span))
-        times[stage] = median(days) if days else None
+        times[stage] = _p90(days)
         entries[stage] = sum(1 for o in reached if i in reached[o] and reached[o][i] >= start) / (window.days / 7)
 
     # Retention (CR7, GRR) and expansion (CR8): Value held by customers paying at the window's start against
@@ -491,16 +499,29 @@ def math(db, pipeline: str, now: datetime | None = None, orgs: bool = True) -> d
     nrr = used["GRR"][0] * (1 + used["Expansion"][0]) if used["GRR"][0] is not None and \
         used["Expansion"][0] is not None else None
 
-    weighted = sum((state[o]["value"] or 0) * (to_paying[state[o]["stage"]] or 0)
-                   for o in state if state[o]["stage"] in opens)
+    # Close date: the rest of the current Stage's Time in Stage, then each later Stage's (1 day where unmeasured,
+    # as in Required volume). The Weighted pipeline counts only what reaches the paying Stage by the deadline.
+    stay = [times[x] if times[x] is not None else 1 for x in opens]
+
+    def close_date(o):
+        k = opens.index(state[o]["stage"])
+        left = max(0.0, stay[k] - (now - state[o]["since"]).total_seconds() / 86400) + sum(stay[k + 1:])
+        return (now + timedelta(days=left)).astimezone(LOCAL).date()
+
+    open_value = {o: (state[o]["value"] or 0) * (to_paying[state[o]["stage"]] or 0)
+                  for o in state if state[o]["stage"] in opens}
+    closes = {o: close_date(o) for o, v in open_value.items() if v}
     goal = target(db, pipeline)
+    deadline = _deadline(pipeline, goal["due"]) if goal else None
+    weighted_all = sum(open_value.values())
+    weighted = sum(open_value[o] for o, d in closes.items() if deadline is None or d <= deadline)
     summary = {"target": goal, "paying": paying_value, "paying_count": len(paying), "weighted": weighted,
+               "weighted_all": weighted_all, "closes": max(closes.values(), default=None),
                "average": average, "grr": used["GRR"], "expansion": used["Expansion"], "nrr": nrr,
                "nrr_benchmark": used["GRR"][1] or used["Expansion"][1], "kept": paying_value,
                "projected": paying_value + weighted}
     need = {s: None for s in opens}
     if goal:
-        deadline = _deadline(pipeline, goal["due"])
         # Value is next-12-month revenue: the window's year is that times NRR for each year until it starts
         years = max(0.0, (deadline - today).days / 365)
         kept = paying_value * nrr ** years if nrr is not None and pipeline == REVENUE else paying_value
@@ -514,7 +535,7 @@ def math(db, pipeline: str, now: datetime | None = None, orgs: bool = True) -> d
                        coverage=weighted / new if new > 0 else None)
         for i, s in enumerate(opens):
             through = product(opens[i:], lambda x: used[x][0])
-            ahead = sum(times[x] if times[x] is not None else 1 for x in opens[i:]) / 7
+            ahead = sum(stay[i:]) / 7
             if customers is None or not through:
                 continue
             need[s] = "late" if weeks - ahead <= 0 else customers / through / (weeks - ahead)
@@ -623,6 +644,12 @@ def constraint_text(c, noun: str = "Organizations") -> str:
     return f"{name}: {pct(c['rate'])} vs {pct(c['benchmark'])} benchmark"
 
 
+def closes_text(s: dict) -> str:
+    """The Weighted pipeline's Close date, and how much of it lands by the deadline."""
+    out = f"Weighted pipeline: CAD {money(s['weighted_all'])} closes by {s['closes']}"
+    return out + (f", CAD {money(s['weighted'])} of it by {s['deadline']}" if s["target"] else "")
+
+
 def names(orgs, most=3) -> str:
     """'A, B and C', or 'A, B, C and 2 more'."""
     n = [o["name"] for o in orgs]
@@ -714,6 +741,8 @@ def markdown(m: dict) -> str:
                   f"- Gap: CAD {s['gap']:,.0f}"
                   + (f" = {s['customers']} new at CAD {s['average']:,.0f}" if s["customers"] is not None else ""),
                   f"- Must reach {m['paying_stage']} by {s['deadline']} ({s['weeks']:.0f} weeks)"]
+    if s["closes"]:
+        lines.append(f"- {closes_text(s)}")
     if m["pipeline"] == REVENUE:
         b = "b" if s["nrr_benchmark"] else ""
         lines.append(f"- Retention: GRR {marked(s['grr'])}, expansion {marked(s['expansion'])}, NRR {pct(s['nrr'])}{b}")
