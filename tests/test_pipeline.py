@@ -104,9 +104,10 @@ def test_math_by_hand(five):
     assert {s: r["rate"] for s, r in rows.items()} == pytest.approx(
         {"Awareness": 3 / 5, "Education": 2 / 3, "Prioritization": 1, "Selection": 1, "Commit": 1 / 2,
          "Onboarding": 1})
-    # Time in Stage: median days; a skipped Stage is 0, a still-open one runs to now, Lost ends it
+    # Time in Stage: the 90th percentile of days, interpolated; a skipped Stage is 0, a still-open one runs to
+    # now, Lost ends it. Awareness [0, 10, 10, 18, 40]: 18 + 0.6 × 22; Education [10, 20, 70]: 20 + 0.8 × 50
     assert {s: r["time"] for s, r in rows.items()} == pytest.approx(
-        {"Awareness": 10, "Education": 20, "Prioritization": 7.5, "Selection": 17.5, "Commit": 7.5,
+        {"Awareness": 31.2, "Education": 60, "Prioritization": 13.5, "Selection": 19.5, "Commit": 9.5,
          "Onboarding": 20})
     assert rows["Awareness"]["to_paying"] == pytest.approx(0.2)
     # Every move is inside 90 days, so each 2-year Benchmark equals its rate
@@ -127,14 +128,28 @@ def test_math_by_hand(five):
     n = s["customers"]
     # need = customers / rates through the paying Stage / (weeks left - Time in the Stages ahead)
     assert rows["Onboarding"]["need"] == pytest.approx(n / 1 / (WEEKS - 20 / 7))
-    assert rows["Commit"]["need"] == pytest.approx(n / 0.5 / (WEEKS - 27.5 / 7))
-    assert rows["Awareness"]["need"] == pytest.approx(n / 0.2 / (WEEKS - 82.5 / 7))
+    assert rows["Commit"]["need"] == pytest.approx(n / 0.5 / (WEEKS - 29.5 / 7))
+    assert rows["Awareness"]["need"] == pytest.approx(n / 0.2 / (WEEKS - 153.7 / 7))
     assert rows["Awareness"]["entries"] == pytest.approx(5 / (90 / 7))
     assert rows["Awareness"]["pace"] == pytest.approx(rows["Awareness"]["entries"] - rows["Awareness"]["need"])
     assert [(r["stage"], [o["domain"] for o in r["orgs"]]) for r in m["ending"]] == [
         ("Impact", ["d.com"]), ("Expansion", []), ("Lost", ["e.com"]), ("Churned", [])]
     assert [o["domain"] for o in rows["Awareness"]["orgs"]] == ["c.com"]
 
+
+
+def test_weighted_pipeline_counts_what_closes_by_the_deadline(five):
+    """Close date: the rest of the current Stage's Time in Stage, then each later Stage's. A (Commit 10 days, past
+    its 9.5) has Onboarding's 20 left: 2026-11-12. B (Education 70 days, past its 60) has 13.5 + 19.5 + 9.5 + 20
+    = 62.5 left: 2026-12-25. The Weighted pipeline's Close date is the latest."""
+    s = pl.math(five, R)["summary"]
+    assert (s["weighted"], s["weighted_all"], s["closes"]) == (40_000, 40_000, date(2026, 12, 25))
+    pl.set_target(five, R, "1m", "2027-11-30")  # Impact deadline 2026-12-01: A makes it, B does not
+    m = pl.math(five, R)
+    s = m["summary"]
+    assert (s["weighted"], s["weighted_all"], s["deadline"]) == (30_000, 40_000, date(2026, 12, 1))
+    assert s["projected"] == pytest.approx(s["kept"] + 30_000)
+    assert "- Weighted pipeline: CAD 40k closes by 2026-12-25, CAD 30k of it by 2026-12-01" in pl.markdown(m)
 
 def test_retention_and_expansion_from_value_changes(db):
     """CR7 (GRR) and CR8 (expansion) for customers paying at the window's start, annualized: the last 90 days,

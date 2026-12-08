@@ -3982,6 +3982,8 @@ def pipeline_progress(m: dict) -> str:
            kv("Today", f"[green]█[/] customers CAD {pipeline.money(s['paying'])} ({s['paying_count']})"),
            kv("Coverage", f"[aqua]▓[/] open CAD {pipeline.money(s['weighted'])} covers"
                           f" {pipeline.pct(s['coverage'])} of CAD {pipeline.money(s['new'])} needed"),
+           kv("Closes", f"open CAD {pipeline.money(s['weighted_all'])} by {s['closes']},"
+                        f" CAD {pipeline.money(s['weighted'])} by the deadline" if s["closes"] else "nothing open"),
            kv("Gap", f"[b]{s['customers']} new customers[/] at CAD {pipeline.money(s['average'])}"
               if s["customers"] is not None else f"CAD {pipeline.money(s['gap'])}"),
            kv("Deadline", f"reach {m['paying_stage']} by {s['deadline']} ({s['weeks']:.0f} weeks)")]

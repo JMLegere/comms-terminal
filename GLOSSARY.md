@@ -337,15 +337,19 @@ The share of Organizations that held a Stage and later reached Impact, measured 
 _Avoid_: Win rate, Close rate, Stage conversion (that is one Stage to the next)
 
 **Weighted pipeline**:
-The revenue the open Organizations are expected to bring: each one's Value weighted by its Stage's Conversion to Impact.
+The revenue the open Organizations are expected to bring by the deadline: each one's Value weighted by its Stage's Conversion to Impact, counting only Organizations whose Close date falls on or before the deadline. The page also shows the whole Weighted pipeline, deadline or not, with its Close date: the latest of its Organizations'.
 _Avoid_: Forecast, Expected pipeline
+
+**Close date**:
+When an open Organization is expected to reach the paying Stage: what is left of its current Stage's Time in Stage, then each later Stage's.
+_Avoid_: Expected close, ETA
 
 **Conversion rate**:
 The share of Organizations in a Stage that move on to the next Stage, measured from Stage history.
 _Avoid_: CR (in prose), Stage conversion
 
 **Time in Stage**:
-How long Organizations stay in a Stage before moving on, measured from Stage history.
+How long Organizations stay in a Stage before moving on, measured from Stage history as the 90th percentile of their stays, so the plan allows for slow deals.
 _Avoid_: Velocity, Δt (in prose), Cycle time (that spans several Stages)
 
 **Required volume**:
