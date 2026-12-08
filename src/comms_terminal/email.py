@@ -217,7 +217,8 @@ class EmailSender:
             raise ValueError(inbox.EMAIL_CONFIRMATION_PENDING)
         ids = [mid for mid in ids if mid]
         message_id = make_msgid(domain=self.from_address.rsplit("@", 1)[1])
-        subject = thread.title if thread.title.lower().startswith("re:") else f"Re: {thread.title}"
+        title = " ".join(thread.title.split())  # a captured subject can end in line breaks, which Resend refuses
+        subject = title if title.lower().startswith("re:") else f"Re: {title}"
         headers = {"Message-ID": message_id}
         if ids:
             headers |= {"In-Reply-To": ids[-1], "References": " ".join(ids)}
