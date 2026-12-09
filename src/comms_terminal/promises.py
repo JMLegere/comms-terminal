@@ -430,13 +430,16 @@ def advance_capture(db, activity_id: str, *, now: datetime | None = None) -> Non
 
 def pending(db, limit: int = 50) -> list[dict]:
     """The Activities after "captured up to", oldest first, with who wrote each (None = Jeremy) and whether it is
-    a Note to self: from Jeremy's own mobile, the alerts mobile, to the Work number (ADR 0028)."""
+    a Note to self: from Jeremy's own mobile, the alerts mobile, to the Work number (ADR 0028). A Call transcript
+    is an EDIT from Jeremy, so it counts when the call it belongs to came from that mobile."""
     mark = capture_mark(db)
     rows = db.execute(
         "SELECT a.rowid AS seq, a.id, a.kind, a.occurred_at, a.thread_id, t.title, a.identity_id, a.target_id,"
-        " p.display_name AS author, a.content, COALESCE(i.kind = 'phone' AND i.value ="
+        " p.display_name AS author, a.content, COALESCE(ci.kind = 'phone' AND ci.value ="
         " (SELECT value FROM service_settings WHERE name = 'alert_mobile'), 0) AS note_to_self"
         " FROM activities a JOIN threads t ON t.id = a.thread_id"
+        " LEFT JOIN activities ta ON a.kind = 'EDIT' AND ta.id = a.target_id"
+        " LEFT JOIN identities ci ON ci.id = COALESCE(a.identity_id, ta.identity_id)"
         " LEFT JOIN identities i ON i.id = a.identity_id LEFT JOIN persons p ON p.id = i.person_id"
         " WHERE a.rowid > ? ORDER BY a.rowid LIMIT ?", (mark["activity_rowid"] if mark else 0, limit)).fetchall()
     return [dict(r) | {"note_to_self": bool(r["note_to_self"])} for r in rows]

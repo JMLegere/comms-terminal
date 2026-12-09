@@ -165,3 +165,17 @@ def test_without_a_sender_the_reply_waits(db):
     assert promises.send_note_reply(db, None) == 0
     sent = []
     assert promises.send_note_reply(db, lambda to, text: sent.append(text)) == 1 and sent == ["Recorded"]
+
+
+def test_a_voicemail_from_the_mobile_is_a_note_to_self():
+    from test_quo import ANA, BEN, call_event, completed, hook, setup
+    qdb, cid = setup()
+    promises.set_alert_mobile(qdb, ANA)
+    hook(qdb, cid, completed("AC7", ANA, "incoming", "unanswered", 12, voicemail=True))
+    hook(qdb, cid, call_event("call.voicemail.completed", "VM1", ANA, callId="AC7", direction="incoming",
+                              duration=12, transcript="Remind me to renew the passport."), "msg_v")
+    hook(qdb, cid, completed("AC8", BEN, "incoming", "unanswered", 12, voicemail=True), "msg_b")
+    hook(qdb, cid, call_event("call.voicemail.completed", "VM2", BEN, callId="AC8", direction="incoming",
+                              duration=12, transcript="Call me back."), "msg_w")
+    notes = {r["content"]: r["note_to_self"] for r in promises.pending(qdb)}
+    assert notes["Remind me to renew the passport."] is True and notes["Call me back."] is False
