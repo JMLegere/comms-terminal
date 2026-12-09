@@ -602,3 +602,48 @@ def context_shows_edit_only_in_expansion(owed):
     expanded = core.QUERIES["today.promise_thread"][0](None, owed.db, pid, owed.thread)
     assert [m["text"] for m in expanded["messages"]][-1] == "I can send it next week"
     assert all(m["text"] != "I'll send the checklist tomorrow" for m in expanded["messages"])
+
+
+# Notes to self (ADR 0028)
+
+@given(parsers.parse('Jeremy\'s alerts mobile is "{number}"'))
+def alerts_mobile(owed, number):
+    promises.set_alert_mobile(owed.db, number)
+
+
+@when(parsers.parse('"{number}" texts "{text}"'))
+def texts(owed, number, text):
+    owed.n += 1
+    inbox.ingest(owed.db, inbox.Incoming("1", ME, "im", "MESSAGE", f"sms-{owed.n}", inbox.Identity("phone", number),
+                                         owed.now - timedelta(minutes=60 - owed.n), text, title=text))
+
+
+def _pending(ctx, text):
+    return next(r for r in promises.pending(ctx.db) if r["content"] == text)
+
+
+@then(parsers.parse('the pending "{text}" is a Note to self'))
+def is_note(owed, text):
+    assert _pending(owed, text)["note_to_self"] is True
+
+
+@then(parsers.parse('the pending "{text}" is not a Note to self'))
+def is_not_note(owed, text):
+    assert _pending(owed, text)["note_to_self"] is False
+
+
+@when(parsers.parse('the agent queues the reply "{text}"'))
+def queue_reply(owed, text):
+    promises.reply_to_notes(owed.db, text, now=owed.now)
+
+
+@when("the wake pass runs twice")
+def wake_twice(owed):
+    owed.sms = []
+    for _ in range(2):
+        promises.send_note_reply(owed.db, lambda to, text: owed.sms.append((to, text)))
+
+
+@then(parsers.parse('{n:d} SMS went to "{number}" saying "{text}"'))
+def sms_sent(owed, n, number, text):
+    assert owed.sms == [(number, text)] * n

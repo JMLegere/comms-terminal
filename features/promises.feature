@@ -231,3 +231,14 @@ Feature: Promises
     Then the Promise "Send the traction update" has State "OPEN"
     And the Promise has the same Work log
     And its history has 1 change "changed" citing Jeremy's words "I prepared it but have not sent it"
+
+  @AS-PR-26
+  Scenario: A Note to self is marked for capture and answered only on Jeremy's mobile
+    Given Jeremy's alerts mobile is "+15065550100"
+    When "+15065550100" texts "Renew the passport"
+    And "+15065550111" texts "Call me back"
+    Then the pending "Renew the passport" is a Note to self
+    And the pending "Call me back" is not a Note to self
+    When the agent queues the reply "Recorded: Renew the passport, due Fri 20 Nov 17:00"
+    And the wake pass runs twice
+    Then 1 SMS went to "+15065550100" saying "Recorded: Renew the passport, due Fri 20 Nov 17:00"

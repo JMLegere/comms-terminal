@@ -59,6 +59,7 @@ COMMANDS = {
     "promises.fulfil": "promise ID --fulfil [--actual MIN]",
     "promises.link": "promise new/ID --link",
     "promises.record": "promise new",
+    "promises.reply_to_notes": "alerts --reply",
     "promises.set_alert_mobile": "alerts --mobile/--off",
     "pipeline.set_value": "pipeline value",
     "sequences.add_step": "step add",
@@ -355,6 +356,8 @@ def add_parsers(sub):
     alg = al.add_mutually_exclusive_group()
     alg.add_argument("--mobile", help="Jeremy's own mobile, +15065550100; turns the SMS on")
     alg.add_argument("--off", action="store_true", help="no SMS")
+    alg.add_argument("--reply", metavar="TEXT", help="queue the one reply to Notes to self for that mobile (ADR 0028);"
+                     " - reads stdin")
     u = sub.add_parser("urgency", help="the urgency coefficients (Taskwarrior-style), or set one")
     us = u.add_subparsers(dest="urgency_cmd", required=True)
     us.add_parser("list", help="every coefficient and its value")
@@ -671,11 +674,15 @@ def capture_cmd(db, a) -> str:
     rows = promises.pending(db, a.limit)
     if a.json:
         return json.dumps(rows, default=str, indent=1) + "\n"
-    return "".join(f"{r['id']}\t{r['kind']}\t{r['occurred_at'][:16]}\t{r['author'] or 'Jeremy'}\t{r['title']}\n"
+    who = lambda r: "Note to self" if r["note_to_self"] else r["author"] or "Jeremy"  # noqa: E731
+    return "".join(f"{r['id']}\t{r['kind']}\t{r['occurred_at'][:16]}\t{who(r)}\t{r['title']}\n"
                    for r in rows) or "Nothing after the mark.\n"
 
 
 def alerts_cmd(db, a) -> str:
+    if a.reply:
+        promises.reply_to_notes(db, sys.stdin.read() if a.reply == "-" else a.reply, now=clock.now())
+        return f"Reply queued for {promises.alert_mobile(db)}; the Service sends it within a minute\n"
     if a.mobile or a.off:
         promises.set_alert_mobile(db, None if a.off else a.mobile)
     to = promises.alert_mobile(db)

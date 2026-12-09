@@ -4,7 +4,7 @@ from datetime import timedelta
 
 import pytest
 
-from comms_terminal import promises, serve
+from comms_terminal import inbox, promises, serve
 
 from test_promises import NOW, anna, db, mine  # noqa: F401 - the shared fixture
 
@@ -105,3 +105,63 @@ def test_a_promise_already_urgent_skips_the_at_risk_sms(db):
     owed(db, "Send the deck", 1, work=120)
     sent = []
     assert promises.alert(db, lambda to, text: sent.append(text), NOW) == 1 and sent[0].startswith("Urgent (")
+
+
+# Notes to self (ADR 0028): Jeremy's texts from his own mobile, answered only there.
+
+def text_from(db, number, text, n):
+    inbox.ingest(db, inbox.Incoming("1", "+15065550199", "im", "MESSAGE", f"sms-{n}", inbox.Identity("phone", number),
+                                    NOW - timedelta(minutes=10 - n), text, title=text))
+
+
+def test_a_text_from_the_alerts_mobile_is_a_note_to_self(db):
+    promises.set_alert_mobile(db, MOBILE)
+    text_from(db, MOBILE, "Renew the passport", 1)
+    text_from(db, "+15065550111", "Call me back", 2)
+    notes = {r["content"]: r["note_to_self"] for r in promises.pending(db)}
+    assert notes["Renew the passport"] is True and notes["Call me back"] is False
+    assert notes["I'll send it Friday"] is False  # Jeremy's own outgoing message is not a Note to self
+
+
+def test_without_a_mobile_nothing_is_a_note_to_self(db):
+    text_from(db, MOBILE, "Renew the passport", 1)
+    assert not any(r["note_to_self"] for r in promises.pending(db))
+
+
+def test_one_reply_per_run_goes_only_to_the_mobile_once(db):
+    promises.set_alert_mobile(db, MOBILE)
+    promises.reply_to_notes(db, "Recorded: Renew the passport, due Fri 17:00")
+    promises.reply_to_notes(db, "Which Brian?")
+    sent = []
+    send = lambda to, text: sent.append((to, text))  # noqa: E731
+    assert promises.send_note_reply(db, send) == 1
+    assert sent == [(MOBILE, "Recorded: Renew the passport, due Fri 17:00\n\nWhich Brian?")]
+    assert promises.send_note_reply(db, send) == 0 and len(sent) == 1
+
+
+def test_a_failed_reply_is_not_repeated(db):
+    promises.set_alert_mobile(db, MOBILE)
+    promises.reply_to_notes(db, "Recorded")
+
+    def broken(to, text):
+        raise OSError("Quo down")
+    assert promises.send_note_reply(db, broken) == 0
+    sent = []
+    assert promises.send_note_reply(db, lambda to, text: sent.append(text)) == 0 and sent == []
+
+
+@pytest.mark.parametrize("mobile, text, refusal", [(None, "Recorded", "no mobile"), (MOBILE, "  ", "empty"),
+                                                   (MOBILE, "x" * 1601, "over 1600")])
+def test_a_reply_is_refused(db, mobile, text, refusal):
+    if mobile:
+        promises.set_alert_mobile(db, mobile)
+    with pytest.raises(promises.Refused, match=refusal):
+        promises.reply_to_notes(db, text)
+
+
+def test_without_a_sender_the_reply_waits(db):
+    promises.set_alert_mobile(db, MOBILE)
+    promises.reply_to_notes(db, "Recorded")
+    assert promises.send_note_reply(db, None) == 0
+    sent = []
+    assert promises.send_note_reply(db, lambda to, text: sent.append(text)) == 1 and sent == ["Recorded"]
