@@ -998,6 +998,7 @@ def wake_loop(db_path: str, stop: threading.Event, every: float = 60, kick: thre
                 if senders is not None:
                     send_due(db, senders, now)
                     promises.alert(db, alert_sender(db, senders), now)  # the one At-risk SMS (ADR 0026)
+                    promises.send_note_reply(db, alert_sender(db, senders))  # reply to Notes to self (ADR 0028)
                 inbox.reconcile_resend_receipts(db)
                 actions.run(db, action_clients() | ({"gcal": writer} if writer is not None else {}), now,
                             senders=senders)  # every Action that reaches a Platform (ADR 0020, 0022)

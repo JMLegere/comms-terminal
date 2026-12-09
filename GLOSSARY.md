@@ -119,8 +119,12 @@ _Avoid_: Inbox zero, Processing
 ## Promises
 
 **Promise**:
-Something a specific Person expects Jeremy to do, by a stated or implied time, that needs an action by him, such as "send the traction update", a reply owed, or a next step he agreed to own. A Warm Sequence starts on the date of the Promise that opens it. Only an agent records and changes Promises; Jeremy reads them and corrects them by telling an agent. A Person's promise to Jeremy is not a Promise; it is the Thread's Waiting for them.
+Something a specific Person expects Jeremy to do, by a stated or implied time, that needs an action by him, such as "send the traction update", a reply owed, or a next step he agreed to own. Jeremy is one of the People he can promise to: "renew the passport" is a Promise to Jeremy, while "get back to Hannah" is a Promise to Hannah. A Warm Sequence starts on the date of the Promise that opens it. Only an agent records and changes Promises; Jeremy reads them and corrects them by telling an agent. A Person's promise to Jeremy is not a Promise; it is the Thread's Waiting for them.
 _Avoid_: Agreed next step, Expectation, Commitment, Obligation, Ball
+
+**Note to self**:
+A Text from Jeremy's own mobile to the Work number, telling the agent what he needs to remember or how an existing Promise changed. Each item in it becomes a Promise to whoever it is owed to, Jeremy included, and his words are its Origin. The agent answers on his mobile with what it recorded, its time, and any question. A Phone call or voicemail from his mobile is not yet a Note to self.
+_Avoid_: Command, Self-text, Memo, Reminder
 
 **Implied promise**:
 A Promise nobody said aloud, such as a reply owed to an unanswered ask, or one whose time the agent inferred.

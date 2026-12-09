@@ -15,7 +15,8 @@ When an Open Promise first goes At risk, and again when it first goes Urgent or 
 once Jeremy's own mobile is set.
 
 Interface: record, firm, change, fulfil, cancel, link, advance_capture, capture_draft_progress, set_alert_mobile
-(writers); find, promise, view, kept, slack_time, capture_mark, pending, alert_mobile (readers); alert (the Service's wake pass).
+reply_to_notes (writers); find, promise, view, kept, slack_time, capture_mark, pending, alert_mobile (readers); alert and
+send_note_reply (the Service's wake pass).
 """
 
 import json
@@ -428,14 +429,20 @@ def advance_capture(db, activity_id: str, *, now: datetime | None = None) -> Non
 
 
 def pending(db, limit: int = 50) -> list[dict]:
-    """The Activities after "captured up to", oldest first, with who wrote each (None = Jeremy)."""
+    """The Activities after "captured up to", oldest first, with who wrote each (None = Jeremy) and whether it is
+    a Note to self: from Jeremy's own mobile, the alerts mobile, to the Work number (ADR 0028). A Call transcript
+    is an EDIT from Jeremy, so it counts when the call it belongs to came from that mobile."""
     mark = capture_mark(db)
     rows = db.execute(
         "SELECT a.rowid AS seq, a.id, a.kind, a.occurred_at, a.thread_id, t.title, a.identity_id, a.target_id,"
-        " p.display_name AS author, a.content FROM activities a JOIN threads t ON t.id = a.thread_id"
+        " p.display_name AS author, a.content, COALESCE(ci.kind = 'phone' AND ci.value ="
+        " (SELECT value FROM service_settings WHERE name = 'alert_mobile'), 0) AS note_to_self"
+        " FROM activities a JOIN threads t ON t.id = a.thread_id"
+        " LEFT JOIN activities ta ON a.kind = 'EDIT' AND ta.id = a.target_id"
+        " LEFT JOIN identities ci ON ci.id = COALESCE(a.identity_id, ta.identity_id)"
         " LEFT JOIN identities i ON i.id = a.identity_id LEFT JOIN persons p ON p.id = i.person_id"
         " WHERE a.rowid > ? ORDER BY a.rowid LIMIT ?", (mark["activity_rowid"] if mark else 0, limit)).fetchall()
-    return [dict(r) for r in rows]
+    return [dict(r) | {"note_to_self": bool(r["note_to_self"])} for r in rows]
 
 
 def slack_time(row, now: datetime) -> int:
@@ -704,6 +711,42 @@ def set_alert_mobile(db, number: str | None, *, now: datetime | None = None) -> 
     commands.not_undoable("set it again with comms-terminal alerts")
 
 
+NOTE_REPLY = "note_reply"  # service_settings: the reply to Notes to self waiting for the wake pass (ADR 0028)
+SMS_LIMIT = 1600  # Quo's longest text
+
+
+@writer("write")
+def reply_to_notes(db, text: str, *, now: datetime | None = None) -> None:
+    """Queues the capture run's reply to Jeremy's Notes to self (ADR 0028). The wake pass sends it to the alerts
+    mobile and nowhere else; a second reply queued before that pass goes below the first."""
+    _agent_only()
+    text = text.strip()
+    if not text:
+        raise Refused("the reply is empty")
+    if alert_mobile(db) is None:
+        raise Refused("no mobile set: comms-terminal alerts --mobile")
+    old = db.execute("SELECT value FROM service_settings WHERE name = ?", (NOTE_REPLY,)).fetchone()
+    text = f"{old[0]}\n\n{text}" if old else text
+    if len(text) > SMS_LIMIT:
+        raise Refused(f"the reply is over {SMS_LIMIT} characters")
+    db.execute("INSERT INTO service_settings (name, value) VALUES (?, ?)"
+               " ON CONFLICT (name) DO UPDATE SET value = excluded.value", (NOTE_REPLY, text))
+    commands.label("Reply to Notes to self queued")
+    commands.not_undoable("ADR 0028")
+
+
+def send_note_reply(db, send) -> int:
+    """The wake pass: the queued reply to Notes to self, to the alerts mobile only, at most once (it is taken off
+    the queue before the send). `send(to, text)` is the Quo sender; None or no mobile set leaves it queued."""
+    to = alert_mobile(db)
+    row = db.execute("SELECT value FROM service_settings WHERE name = ?", (NOTE_REPLY,)).fetchone()
+    if to is None or send is None or row is None:
+        return 0
+    with db:
+        db.execute("DELETE FROM service_settings WHERE name = ?", (NOTE_REPLY,))
+    return _send(send, to, row[0], "Notes to self")
+
+
 RISK_NAMES = {"overdue": "Overdue", "urgent": "Urgent", "at_risk": "At risk"}
 
 
@@ -757,7 +800,7 @@ def _send(send, to: str, text: str, item: str) -> int:
         send(to, text)
         return 1
     except Exception as e:  # noqa: BLE001 - at most once: a failed SMS is logged, not retried
-        logging.getLogger("comms_terminal.promises").info("At-risk SMS for %s failed: %s", item, e)
+        logging.getLogger("comms_terminal.promises").info("SMS for %s failed: %s", item, e)
         return 0
 
 

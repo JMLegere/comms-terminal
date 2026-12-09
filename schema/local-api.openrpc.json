@@ -2422,6 +2422,38 @@
    }
   },
   {
+   "name": "command.promises.reply_to_notes",
+   "summary": "The promises.reply_to_notes writer (write).",
+   "params": [
+    {
+     "name": "text",
+     "required": true,
+     "schema": {}
+    },
+    {
+     "name": "now",
+     "required": false,
+     "schema": {}
+    },
+    {
+     "name": "origin",
+     "required": false,
+     "schema": {
+      "enum": [
+       "view",
+       "panel"
+      ]
+     },
+     "summary": "view or panel; panel when omitted"
+    }
+   ],
+   "x-panel": true,
+   "result": {
+    "name": "result",
+    "schema": {}
+   }
+  },
+  {
    "name": "command.promises.set_alert_mobile",
    "summary": "The promises.set_alert_mobile writer (write).",
    "params": [
