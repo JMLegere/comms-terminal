@@ -716,6 +716,7 @@ SMS_LIMIT = 1600  # Quo's longest text
 def reply_to_notes(db, text: str, *, now: datetime | None = None) -> None:
     """Queues the capture run's reply to Jeremy's Notes to self (ADR 0028). The wake pass sends it to the alerts
     mobile and nowhere else; a second reply queued before that pass goes below the first."""
+    _agent_only()
     text = text.strip()
     if not text:
         raise Refused("the reply is empty")
