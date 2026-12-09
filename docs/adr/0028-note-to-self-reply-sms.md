@@ -2,7 +2,7 @@
 
 Status: proposed (2026-12-09). Extends ADR 0026. Builds on ADR 0024.
 
-Jeremy wants to tell Comms Terminal what he needs to remember from his phone, by texting or calling the Work number from his own mobile (a Note to self). The 2-hourly promise-capture run turns each item into a Promise, with his words as the Origin, and must tell him what it recorded, which time it inferred, and any question it has. A Reply Draft he sends from the console would never reach him on the phone, which is the point.
+Jeremy wants to tell Comms Terminal what he needs to remember from his phone, by texting the Work number from his own mobile (a Note to self). Calls and voicemails are left out for now (Jeremy, 2026-12-09): Quo has never delivered a Call transcript. The 2-hourly promise-capture run turns each item into a Promise, with his words as the Origin, and must tell him what it recorded, which time it inferred, and any question it has. A Reply Draft he sends from the console would never reach him on the phone, which is the point.
 
 Decision:
 

@@ -123,7 +123,7 @@ Something a specific Person expects Jeremy to do, by a stated or implied time, t
 _Avoid_: Agreed next step, Expectation, Commitment, Obligation, Ball
 
 **Note to self**:
-A Text or Phone call from Jeremy's own mobile to the Work number, telling the agent what he needs to remember or how an existing Promise changed. Each item in it becomes a Promise to whoever it is owed to, Jeremy included, and his words are its Origin. The agent answers on his mobile with what it recorded, its time, and any question.
+A Text from Jeremy's own mobile to the Work number, telling the agent what he needs to remember or how an existing Promise changed. Each item in it becomes a Promise to whoever it is owed to, Jeremy included, and his words are its Origin. The agent answers on his mobile with what it recorded, its time, and any question. A Phone call or voicemail from his mobile is not yet a Note to self.
 _Avoid_: Command, Self-text, Memo, Reminder
 
 **Implied promise**:
