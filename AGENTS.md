@@ -81,6 +81,7 @@ The CLI matches the console. Every function that changes the database (`@writer`
 ### Rules
 
 - **Nothing sends from an agent.** The CLI never sends, completes a Task, or Responds to an invite. Prepare Drafts; Jeremy reviews and sends them from the console.
+- **Check scheduled sends on the Draft.** `comms-terminal drafts` and `comms-terminal draft ID` show when a Draft is scheduled (`sends …`), failed (`Scheduled send failed`), locked (`Send outcome unknown`) or `Needs edit`. When a queued Draft is gone, read `comms-terminal thread ID` to confirm its sent time and `Waiting for them` wake date.
 - **Draft edits pass the revision you read.** Read the Draft, then pass `--revision N`. The latest save wins (ADR 0012): an edit made after the stored save applies even over a newer revision, and an earlier one is refused.
 - **Jeremy may have the Draft open.** Your later save replaces what he typed before it, and his next save replaces yours. Tell him before you change a Draft he is working, and after any edit name each changed Draft.
 - **Name things by title.** In anything Jeremy reads, name Threads, Drafts and Tasks by subject and who they are with; an ID may follow in parentheses.
