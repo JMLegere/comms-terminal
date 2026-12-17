@@ -2804,6 +2804,9 @@ def draft_text(values, connection_label, history, raw=None, ref=None, staged=(),
     lines += [f"- Reply to: Thread {values['thread_id']} (its reply box sends it)"] if values.get("thread_id") else []
     if activity_id := values.get("reply_to_activity_id"):
         lines.append(f"- Reply to Slack message: `activity:{activity_id}`" + (f" · {reply_target}" if reply_target else ""))
+    lines += [f"- Send outcome unknown: locked since {values['sending_at']}"] if values.get("sending_at") else []
+    lines += [f"- Scheduled send failed: {values['send_error']}"] if values.get("send_error") else []
+    lines += [f"- Scheduled: sends {values['send_at']}"] if values.get("send_at") else []
     lines += ["- Needs edit: it cannot send until its text is changed"] if values.get("needs_edit") else []
     lines += [f"- Connection: {connection_label}",
               f"- From: {values['sender'] or 'not selected'}", f"- To: {values['to'] or 'not selected'}"]
@@ -3473,7 +3476,7 @@ class DraftsPage(Page):
         view = self.app.main.draft_view
         if view is None:
             return
-        copy_for_agent(self.app, draft_text(view.values(), connection_label(view.connection()), view.history_views,
+        copy_for_agent(self.app, draft_text(view.draft | view.values(), connection_label(view.connection()), view.history_views,
                                             self.app.raw, (view.draft_id, view.draft["revision"]),
                                             staged_files(self.app.db, ("draft", view.draft_id))), "the draft")
 

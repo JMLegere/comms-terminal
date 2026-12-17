@@ -85,6 +85,55 @@ def test_agent_commands_read_threads_and_change_drafts_by_revision(tmp_path, cap
     assert (inbox.get_draft(db, d["id"])["body"], inbox.get_draft(db, d["id"])["revision"]) == ("later", 3)
 
 
+def test_drafts_cli_and_copy_show_schedule_and_send_state(tmp_path, capsys):
+    from datetime import datetime, timezone
+    from comms_terminal import clock
+    from comms_terminal.main import main
+    path, _ = seeded(tmp_path)
+    db = inbox.connect(path)
+    c = next(c for c in inbox.connections(db) if c["platform"] in ("gmail", "fastmail"))
+    d = inbox.save_draft(db, dict(connection_id=c["id"], kind="email", sender=c["self_id"],
+                                  to="ana@acme.com", cc="", subject="Queued", body="Hi Ana"))
+    inbox.mark_needs_edit(db, d["id"])
+    cli = lambda *args: main(["--db", path, "--socket", str(tmp_path / "none.sock"), *args])  # noqa: E731
+    cli("drafts")
+    assert " · Needs edit" in capsys.readouterr().out
+
+    when = datetime(2026, 12, 17, 13, 0, tzinfo=timezone.utc)
+    iso = clock.iso(when)
+    inbox.schedule_draft(db, d["id"], when)
+
+    cli("drafts")
+    assert f" · sends {iso}" in capsys.readouterr().out
+    cli("draft", str(d["id"]))
+    assert f"- Scheduled: sends {iso}" in capsys.readouterr().out
+
+    app, seen = Console(path), {}
+
+    async def go(app, pilot):
+        seen["out"] = copied(app)
+        await pilot.press("6")
+        await pilot.pause()
+        await pilot.press("y")
+        await pilot.pause()
+
+    run(app, [go])
+    assert f"- Scheduled: sends {iso}" in seen["out"][0]
+
+    inbox.set_send_error(db, d["id"], "SMTP 421")
+    cli("drafts")
+    assert " · Scheduled send failed: SMTP 421" in capsys.readouterr().out
+    cli("draft", str(d["id"]))
+    assert "- Scheduled send failed: SMTP 421" in capsys.readouterr().out
+
+    db.execute("UPDATE composition_drafts SET sending_at = ? WHERE id = ?", (iso, d["id"]))
+    db.commit()
+    cli("drafts")
+    assert " · Send outcome unknown" in capsys.readouterr().out
+    cli("draft", str(d["id"]))
+    assert f"- Send outcome unknown: locked since {iso}" in capsys.readouterr().out
+
+
 @pytest.mark.parametrize("remote", ["unused-host", ""])
 @pytest.mark.parametrize("command", [
     ["threads"], ["draft", "new"], ["init"], ["serve"], ["attio-import"],

@@ -724,7 +724,11 @@ def _run(a, db):
         elif a.cmd == "drafts":
             for d in inbox.list_drafts(db):
                 kind = f"Reply Draft · Thread {d['thread_id']}" if d["thread_id"] else "New Thread Draft"
-                print(f"{d['id']}\t{d['kind']} {kind}\t{d['to'] or '-'}\t{d['subject'] or ''}")
+                state = (" · Send outcome unknown" if d.get("sending_at")
+                         else f" · Scheduled send failed: {d['send_error']}" if d.get("send_error")
+                         else f" · sends {d['send_at']}" if d.get("send_at")
+                         else " · Needs edit" if d.get("needs_edit") else "")
+                print(f"{d['id']}\t{d['kind']} {kind}{state}\t{d['to'] or '-'}\t{d['subject'] or ''}")
             print("\nConnections (draft new --connection ID):")
             for c in inbox.connections(db):
                 if c["platform"] in PLATFORMS and PLATFORMS[c["platform"]].takes_replies:  # Context ones send nothing
