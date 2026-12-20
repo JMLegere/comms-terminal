@@ -59,6 +59,7 @@ def _undo_promise_work_log_sql() -> str:
 
 
 UNDO = {
+    53: "ALTER TABLE preps DROP COLUMN attendees;",
     52: "DROP TABLE issue_links;",
     51: _undo_promise_work_log_sql(),
     50: "ALTER TABLE composition_drafts DROP COLUMN reply_to_activity_id;",

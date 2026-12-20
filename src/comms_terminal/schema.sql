@@ -612,7 +612,8 @@ CREATE TABLE preps (  -- the coming Meetings and their Prep, as last read from T
   brief          TEXT,
   prep_minutes   INTEGER,
   travel_minutes INTEGER,
-  prepped        INTEGER NOT NULL CHECK (prepped IN (0, 1))
+  prepped        INTEGER NOT NULL CHECK (prepped IN (0, 1)),
+  attendees      TEXT NOT NULL DEFAULT '[]' CHECK (json_valid(attendees))  -- the Meeting's attendees' addresses, less Jeremy's
 ) STRICT;
 CREATE TABLE prep_read (  -- the last read's outcome; an error means every Prep counts as not prepared
   id     INTEGER PRIMARY KEY CHECK (id = 1),

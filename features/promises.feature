@@ -73,6 +73,12 @@ Feature: Promises
     And the View lists "Send the term sheet" under "later"
     And the View lists "Site visit" under "later"
 
+  @AS-PR-27 @FR-PR-30
+  Scenario: Prep keeps its Meeting's attendees
+    Given Tana lists the Meeting "Dallas call" on "2026-11-18" with Jeremy and "Dallas@STMEC.com"
+    When Comms Terminal reads Prep from Tana
+    Then the View lists Prep "Dallas call" with the attendee "dallas@stmec.com" only
+
   @AS-PR-8 @FR-PR-10 @NFR-PR-5
   Scenario: Capture resumes after the last Activity it finished
     When the agent Advances Capture to that message
