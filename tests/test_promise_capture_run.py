@@ -40,8 +40,7 @@ def roster(*ids):
     sections = dict.fromkeys(("overdue", "urgent", "at_risk", "today", "this_week", "later", "tentative"), ())
     sections["later"] = [{"kind": "promise", "state": "OPEN", "id": pid, "what": SECRET} for pid in ids]
     sections["today"] = [{"kind": "prep", "state": "OPEN", "id": "tana:event:ignored"}]
-    sections["tentative"] = [{"kind": "promise", "state": "TENTATIVE", "id": "ignored"}]
-    return {"sections": sections, "captured": None, "count": len(ids) + 2}
+    return {"sections": sections, "captured": None, "count": len(ids) + 1}
 
 
 def detail(pid, *, tool_id="toolu_first", command=None, error=False, background=False):
@@ -92,6 +91,16 @@ def test_shallow_success_is_a_wrapper_failure(tmp_path):
     assert run.returncode != 0
     assert "required=11" in run.stdout and "covered=1" in run.stdout
     assert [name for name, _, _ in calls] == ["comms-terminal", "claude", "comms-terminal"]
+    safe_output(run)
+
+
+def test_an_unreviewed_tentative_fails_the_run(tmp_path):
+    current = roster(FIRST)
+    current["sections"]["tentative"] = [{"kind": "promise", "state": "TENTATIVE", "id": SECOND}]
+    current["count"] += 1
+    run, _ = run_case(tmp_path, [*detail(FIRST), terminal(f"PROMISE_REVIEWED {FIRST} unchanged")], current)
+    assert run.returncode != 0
+    assert "required=2" in run.stdout and "covered=1" in run.stdout
     safe_output(run)
 
 

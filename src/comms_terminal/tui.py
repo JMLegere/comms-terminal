@@ -6588,7 +6588,7 @@ class TodayPage(Page):
         and move the cursor on when the list in use has emptied."""
         n = self.count(page)
         if page is self.promises:  # owed Promises first (FR-PR-9)
-            late = sum(1 for p, _ in page.items if p and p.get("risk") and p.get("state") != "TENTATIVE")
+            late = sum(1 for p, _ in page.items if p and p.get("risk") and p.get("status") != "tentative")
             title = pill(f"{ICON['promise']} promises · {n}", "blue") + (f" [b #c14a4a]{late} at risk or overdue[/]" if late else "")
         elif page is self.threads:
             title = pill(f"{ICON['TODO']} threads · {n}", "blue")

@@ -26,7 +26,7 @@ def test_one_sms_per_promise_to_jeremy_only(db):
     promises.set_alert_mobile(db, MOBILE)
     owed(db, "Send the deck", 1, work=120)            # Urgent
     owed(db, "Book the venue", 72)                    # on track
-    owed(db, "Maybe a demo", 1, work=120, tentative=True)  # Tentative: not owed yet
+    owed(db, "Maybe a demo", 72, work=60, tentative=True)  # Tentative before its At risk point: not owed yet
     sent = []
     send = lambda to, text: sent.append((to, text))  # noqa: E731
     assert promises.alert(db, send, NOW) == 1
@@ -34,6 +34,14 @@ def test_one_sms_per_promise_to_jeremy_only(db):
     assert sent[0][1].startswith("Urgent (") and "Send the deck for Anna Ciprick" in sent[0][1]
     assert promises.alert(db, send, NOW + timedelta(hours=2)) == 0  # now Overdue: still never again
     assert len(sent) == 1
+
+
+def test_a_tentative_past_its_at_risk_point_alerts_as_real(db):
+    promises.set_alert_mobile(db, MOBILE)
+    owed(db, "Maybe a demo", 10, work=60, tentative=True)  # 10 h left < 12 x 1 h: At risk
+    sent = []
+    assert promises.alert(db, lambda to, text: sent.append(text), NOW) == 1
+    assert sent[0].startswith("At risk (") and "Maybe a demo" in sent[0]
 
 
 def test_a_failed_send_is_not_repeated(db):

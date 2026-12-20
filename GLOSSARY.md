@@ -131,8 +131,12 @@ A Promise nobody said aloud, such as a reply owed to an unanswered ask, or one w
 _Avoid_: Suggested promise
 
 **Tentative promise**:
-A Promise the agent is not yet sure is owed. Later evidence makes it owed or drops it; Jeremy never has to confirm it.
+A Promise the agent is not yet sure is owed. The agent looks for evidence on every capture run: evidence it is owed makes it Become real, and evidence it was never owed Cancels it. If no evidence settles it before it reaches its At risk point, it Becomes real. Jeremy is never asked to confirm it.
 _Avoid_: Draft (a Draft is an unsent message), Suggested promise
+
+**Become real**:
+The change from a Tentative promise to an owed Promise. Evidence causes it, or the Tentative promise reaches its At risk point with no evidence either way. From then on it has the At risk, Urgent and Overdue warnings of any owed Promise.
+_Avoid_: Firm, Confirm, Accept
 
 **Slack-time**:
 The time left before a Promise's time, less the work and travel it still needs. For Prep, the time left before the leave-by time, less the prep still needed.

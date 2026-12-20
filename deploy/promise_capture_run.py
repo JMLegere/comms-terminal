@@ -105,7 +105,7 @@ def read_open_roster(cli):
             state = row.get("state")
             if state not in ("OPEN", "TENTATIVE", "FULFILLED", "CANCELLED"):
                 raise ValueError
-            if state == "OPEN":
+            if state in ("OPEN", "TENTATIVE"):  # Tentatives are reviewed every run too (Jeremy, 2026-12-20)
                 pid = row.get("id")
                 if not isinstance(pid, str) or not re.fullmatch(UUID, pid):
                     raise ValueError
