@@ -1,6 +1,6 @@
 Feature: Promises
   What specific People expect Jeremy to do by a time (ADR 0024, 0027; requirements FR-PR-1–20 in
-  .agents/prd/2026-11-18-promises.md). Record (promises.record), Firm (promises.firm), Change (promises.change),
+  .agents/prd/2026-11-18-promises.md). Record (promises.record), Become real (promises.become_real), Change (promises.change),
   Fulfil (promises.fulfil), Cancel (promises.cancel) and Link (promises.link) are an agent's CLI writers; each
   cites an Origin. Advance Capture (promises.advance_capture) moves "captured up to". The View (promises.view)
   lists owed Promises by section. Times are Jeremy's (Halifax); it is Monday 2026-11-16 10:00 unless a step says

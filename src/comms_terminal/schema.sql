@@ -572,7 +572,7 @@ CREATE TABLE promise_changes (  -- every change to a Promise with its Origin, ap
   id          TEXT PRIMARY KEY NOT NULL DEFAULT (new_id()),
   promise_id  TEXT NOT NULL REFERENCES promises (id),
   at          TEXT NOT NULL,
-  change      TEXT NOT NULL,                -- recorded, firmed, changed, linked, fulfilled, cancelled
+  change      TEXT NOT NULL,                -- recorded, firmed (Became real), changed, linked, fulfilled, cancelled
   detail      TEXT NOT NULL DEFAULT '{}' CHECK (json_valid(detail)),
   origin_kind TEXT NOT NULL CHECK (origin_kind IN ('activity', 'customer_request', 'tana', 'words', 'calendar', 'draft')),
   origin_ref  TEXT,                         -- a typed source reference, including its revision where required

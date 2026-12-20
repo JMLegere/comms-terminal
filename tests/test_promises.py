@@ -468,7 +468,9 @@ def test_capture_pending_lists_who_wrote_each(db, capsys):
 
 
 @pytest.mark.parametrize("row, expected", [
-    ({"state": "TENTATIVE", "risk": "overdue"}, "tentative"),  # not owed yet, so never late
+    ({"state": "TENTATIVE", "risk": None}, "tentative"),
+    ({"state": "TENTATIVE", "risk": "at_risk"}, "at_risk"),  # past its At risk point it Became real
+    ({"state": "TENTATIVE", "risk": "overdue"}, "overdue"),
     ({"state": "OPEN", "risk": "overdue"}, "overdue"),
     ({"state": "OPEN", "risk": "urgent"}, "urgent"),
     ({"state": "OPEN", "risk": "at_risk"}, "at_risk"),
@@ -550,3 +552,14 @@ def test_promise_thread_context_attributes_only_visible_voicemail(db, text, pass
         promises.link(db, pid, "thread", tid, origin)
     [card] = promises.thread_context(db, pid)
     assert card["passages"] == passages
+
+
+def test_a_tentative_becomes_real_at_its_at_risk_point(db):
+    """Unsettled at its At risk point, a Tentative promise shows as owed (Jeremy, 2026-12-20)."""
+    early = promises.record(db, "Maybe a demo", [anna(db)], NOW + timedelta(hours=72), mine(db), work_minutes=60,
+                            tentative=True, now=NOW)
+    late = promises.record(db, "Maybe the deck", [anna(db)], NOW + timedelta(hours=10), mine(db), work_minutes=60,
+                           tentative=True, now=NOW)
+    sections = promises.view(db, NOW)["sections"]
+    assert [p["id"] for p in sections["tentative"]] == [early]
+    assert [p["id"] for p in sections["at_risk"]] == [late] and sections["at_risk"][0]["status"] == "at_risk"

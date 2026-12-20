@@ -11,10 +11,14 @@ that Enrollment's start (FR-PR-14).
 The "captured up to" mark (FR-PR-10) is the last Activity whose Promise changes the capture agent has written; it
 only moves forward, in Activity insertion order, so a late Call transcript (an EDIT Activity) is still read.
 
-When an Open Promise first goes At risk, and again when it first goes Urgent or Overdue, the Service sends Jeremy one SMS (FR-PR-18, ADR 0026), and only
+A Tentative promise that reaches its At risk point unsettled Becomes real: from then on it shows and alerts as an
+owed Promise (Jeremy, 2026-12-20). This is worked out, like At risk, so the Service never writes a change without an
+Origin; an agent's `become_real` with evidence still records it.
+
+When an owed Promise first goes At risk, and again when it first goes Urgent or Overdue, the Service sends Jeremy one SMS (FR-PR-18, ADR 0026), and only
 once Jeremy's own mobile is set.
 
-Interface: record, firm, change, fulfil, cancel, link, advance_capture, capture_draft_progress, set_alert_mobile
+Interface: record, become_real, change, fulfil, cancel, link, advance_capture, capture_draft_progress, set_alert_mobile
 reply_to_notes (writers); find, promise, view, kept, slack_time, capture_mark, pending, alert_mobile (readers); alert and
 send_note_reply (the Service's wake pass).
 """
@@ -187,16 +191,16 @@ def _open(db, promise_id: str):
 
 
 @writer("write")
-def firm(db, promise_id: str, origin: dict, *, now: datetime | None = None) -> None:
-    """A Tentative promise is owed after all."""
+def become_real(db, promise_id: str, origin: dict, *, now: datetime | None = None) -> None:
+    """A Tentative promise is owed after all (Become real)."""
     now = now or clock.now()
     o = _origin(db, origin)
     row = find(db, promise_id)
     if row["state"] != "TENTATIVE":
-        raise Refused("only a Tentative promise firms up")
+        raise Refused("only a Tentative promise becomes real")
     db.execute("UPDATE promises SET state = 'OPEN' WHERE id = ?", (promise_id,))
-    _log(db, promise_id, "firmed", o, now)
-    _label(row, "firmed")
+    _log(db, promise_id, "firmed", o, now)  # stored name kept from before "Become real" (Jeremy, 2026-12-20)
+    _label(row, "became real")
 
 
 def _keep_work_log(previous: str, updated: str | None) -> None:
@@ -636,15 +640,15 @@ STATUSES = ("overdue", "urgent", "at_risk", "on_track", "tentative")
 def status(row) -> str:
     """A row's status, the bullet every list shows: Tentative, Overdue, Urgent, At risk, else On track. A Prepped Meeting
     is On track too (Jeremy, 2026-11-18); its tick only stops its Prep minutes counting toward At risk."""
-    if row["state"] == "TENTATIVE":
-        return "tentative"
+    if row["state"] == "TENTATIVE" and not row.get("risk"):
+        return "tentative"  # past its At risk point it Became real
     return row.get("risk") or "on_track"
 
 
 def section(row, now: datetime) -> str:
-    if row["state"] == "TENTATIVE":
-        return "tentative"
     r = risk(row, now)
+    if row["state"] == "TENTATIVE" and not r:
+        return "tentative"
     if r:
         return r
     day = datetime.fromisoformat(row["due_at"]).astimezone(_local()).date()
@@ -762,7 +766,7 @@ ALERT_LEVEL = {"at_risk": "at_risk", "urgent": "urgent", "overdue": "urgent"}  #
 
 
 def alert(db, send, now: datetime | None = None) -> int:
-    """The wake pass (FR-PR-18): one SMS to Jeremy's mobile per Open Promise and per Meeting's Prep the first time
+    """The wake pass (FR-PR-18): one SMS to Jeremy's mobile per owed Promise (Open, or Tentative past its At risk point) and per Meeting's Prep the first time
     it is At risk, and one more the first time it is Urgent or Overdue (Jeremy, 2026-11-20). The alert is recorded before the send, so a lost send is never repeated (at most once).
     `send(to, text)` is the Quo sender; None or no mobile set means no SMS."""
     to = alert_mobile(db)
@@ -784,7 +788,7 @@ def alert(db, send, now: datetime | None = None) -> int:
                        (kind, item, level, _iso(now)))
         return True
 
-    for (pid,) in db.execute("SELECT id FROM promises WHERE state = 'OPEN' ORDER BY due_at").fetchall():
+    for (pid,) in db.execute("SELECT id FROM promises WHERE state IN ('TENTATIVE', 'OPEN') ORDER BY due_at").fetchall():
         p = promise(db, pid, now)
         if due("promise", pid, p["risk"]):
             n += _send(send, to, alert_text(p, now), pid)

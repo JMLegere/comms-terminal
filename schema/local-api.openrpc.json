@@ -2068,6 +2068,43 @@
    }
   },
   {
+   "name": "command.promises.become_real",
+   "summary": "The promises.become_real writer (write).",
+   "params": [
+    {
+     "name": "promise_id",
+     "required": true,
+     "schema": {}
+    },
+    {
+     "name": "origin",
+     "required": true,
+     "schema": {}
+    },
+    {
+     "name": "now",
+     "required": false,
+     "schema": {}
+    },
+    {
+     "name": "origin",
+     "required": false,
+     "schema": {
+      "enum": [
+       "view",
+       "panel"
+      ]
+     },
+     "summary": "view or panel; panel when omitted"
+    }
+   ],
+   "x-panel": true,
+   "result": {
+    "name": "result",
+    "schema": {}
+   }
+  },
+  {
    "name": "command.promises.cancel",
    "summary": "The promises.cancel writer (write).",
    "params": [
@@ -2183,43 +2220,6 @@
     {
      "name": "if_current",
      "required": false,
-     "schema": {}
-    },
-    {
-     "name": "now",
-     "required": false,
-     "schema": {}
-    },
-    {
-     "name": "origin",
-     "required": false,
-     "schema": {
-      "enum": [
-       "view",
-       "panel"
-      ]
-     },
-     "summary": "view or panel; panel when omitted"
-    }
-   ],
-   "x-panel": true,
-   "result": {
-    "name": "result",
-    "schema": {}
-   }
-  },
-  {
-   "name": "command.promises.firm",
-   "summary": "The promises.firm writer (write).",
-   "params": [
-    {
-     "name": "promise_id",
-     "required": true,
-     "schema": {}
-    },
-    {
-     "name": "origin",
-     "required": true,
      "schema": {}
     },
     {

@@ -55,7 +55,7 @@ COMMANDS = {
     "promises.cancel": "promise ID --cancel",
     "promises.capture_draft_progress": "capture draft-progress",
     "promises.change": "promise ID --what/--due/--work/--travel/--to/--work-log",
-    "promises.firm": "promise ID --firm",
+    "promises.become_real": "promise ID --real",
     "promises.fulfil": "promise ID --fulfil [--actual MIN]",
     "promises.link": "promise new/ID --link",
     "promises.record": "promise new",
@@ -338,7 +338,7 @@ def add_parsers(sub):
     t.add_argument("--link", action="append", help="KIND:TARGET context (thread, case, issue, draft, enrollment,"
                                                    " tana, url); an enrollment starts on the Promise's day")
     st = t.add_mutually_exclusive_group()
-    st.add_argument("--firm", action="store_true", help="a Tentative promise is owed after all")
+    st.add_argument("--real", action="store_true", help="a Tentative promise Becomes real: owed after all")
     st.add_argument("--fulfil", action="store_true", help="it was kept (--at when, else now)")
     st.add_argument("--cancel", action="store_true", help="no longer owed: the Person knows, or it never was")
     t.add_argument("--at", help="--fulfil: when it was kept")
@@ -620,16 +620,16 @@ def promise_cmd(db, a) -> str:
     now = clock.now()
     changes = any(x is not None for x in (a.what, a.to, a.due, a.work, a.travel)) or a.inferred
     if a.if_current is not None and (a.work_log is None or a.id == "new" or changes
-                                     or a.link or a.firm or a.cancel or a.tentative):
+                                     or a.link or a.real or a.cancel or a.tentative):
         raise promises.Refused("--if-current requires a Work log update on an existing Promise, optionally with --fulfil")
-    acting = a.id == "new" or changes or a.work_log is not None or a.link or a.firm or a.fulfil or a.cancel
+    acting = a.id == "new" or changes or a.work_log is not None or a.link or a.real or a.fulfil or a.cancel
     if not acting:
         return promise_markdown(promises.review(db, a.id, now))
     if not a.origin:
         raise promises.Refused("every change to a Promise needs --origin (ADR 0024)")
     origin = promises.origin_from(a.origin)
     if origin["kind"] == "draft" and (a.id == "new" or changes or a.work_log is None or a.link
-                                     or a.firm or a.fulfil or a.cancel):
+                                     or a.real or a.fulfil or a.cancel):
         raise promises.Refused("a Draft Origin is only evidence of work for the Work log, not sending")
     work_log = sys.stdin.read() if a.work_log == "-" else a.work_log
     people = [find_person(db, x) for x in a.to] if a.to else None
@@ -645,8 +645,8 @@ def promise_cmd(db, a) -> str:
             promises.change(db, pid, origin, what=a.what, due_at=due, inferred=True if a.inferred else None,
                             work_minutes=a.work, travel_minutes=a.travel, people=people,
                             work_log=None if a.fulfil else work_log, if_current=a.if_current, now=now)
-        if a.firm:
-            promises.firm(db, pid, origin, now=now)
+        if a.real:
+            promises.become_real(db, pid, origin, now=now)
     for item in a.link or []:
         kind, sep, target = item.partition(":")
         if not sep:
