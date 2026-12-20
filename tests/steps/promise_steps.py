@@ -115,6 +115,32 @@ def meeting_prep(owed, title, day):
                          clock.iso(start + timedelta(hours=1))))
 
 
+@given(parsers.parse('Tana lists the Meeting "{title}" on "{day}" with Jeremy and "{attendee}"'))
+def tana_meeting(owed, title, day, attendee):
+    start = promises.due_from(day).astimezone(promises._local())
+    owed.tana_events = [{"eventUri": "tana:event:" + title.replace(" ", "_"), "title": title,
+                         "people": f"{ME} (organizer); attendees(2): {attendee} (required)",
+                         "time": f"upcoming; {start.isoformat(timespec='minutes')}->"
+                                 f"{(start + timedelta(hours=1)).isoformat(timespec='minutes')}"}]
+
+
+@when("Comms Terminal reads Prep from Tana")
+def reads_prep(owed):
+    from comms_terminal import prep
+
+    class Tana:  # a Meeting with no Prep doc pinned
+        def tool(self, name, **args):
+            return {"events": owed.tana_events} if name == "listEvents" else {"pinnedItems": []}
+    prep.refresh(owed.db, Tana(), owed.now)
+
+
+@then(parsers.parse('the View lists Prep "{title}" with the attendee "{attendee}" only'))
+def prep_attendees(owed, title, attendee):
+    rows = [p for rows in promises.view(owed.db, owed.now)["sections"].values() for p in rows
+            if p.get("kind") == "prep" and p["what"] == title]
+    assert [p["attendees"] for p in rows] == [[attendee]], rows
+
+
 @when(parsers.parse('the Console Fulfils "{what}" in Jeremy\'s words "{words}"'))
 def console_fulfils(owed, what, words):
     with commands.source("console"):

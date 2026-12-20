@@ -27,7 +27,7 @@ from typing import Protocol, Sequence
 from . import clock, commands, files, platforms, render
 from .writers import writer
 
-SCHEMA_VERSION = 52
+SCHEMA_VERSION = 53
 WAIT = timedelta(days=4)  # Waiting for them ends after this with no reply: back to Todo to follow up (#116)
 EMAIL_CONFIRMATION_PENDING = "Email confirmation pending; wait for its sent receipt before replying."
 NO_BCC = "Only an email New Thread Draft has Bcc; a Reply Draft, SMS or Slack Draft has none."
@@ -1057,6 +1057,9 @@ MIGRATIONS[52] = """CREATE TABLE issue_links (  -- Jeremy's Issue links to Organ
   PRIMARY KEY (issue_id, kind, target)
 ) STRICT;
 CREATE INDEX issue_links_target ON issue_links (kind, target);"""
+
+# Prep keeps its Meeting's attendees (FR-PR-30); the next read from Tana fills them.
+MIGRATIONS[53] = "ALTER TABLE preps ADD COLUMN attendees TEXT NOT NULL DEFAULT '[]' CHECK (json_valid(attendees));"
 
 class SendUnknown(SendFailed):
     """The provider may or may not have sent the message (timeout, lost response, crash before recording)."""

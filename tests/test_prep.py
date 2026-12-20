@@ -320,3 +320,12 @@ def test_brief_distinguishes_denial_from_timeout_without_retention(brief_db, cap
     assert read_brief(brief_db, client) == {"status": status}
     assert [name for name, _ in client.calls] == (["readEvent"] if stage == "event" else ["readEvent", "readItems"])
     assert "private provider detail" not in caplog.text
+
+
+def test_prep_keeps_its_attendees_less_jeremy(db):
+    """FR-PR-30: each address once, lower case, without Jeremy's; a Meeting with nobody else invited keeps none."""
+    prep.refresh(db, Tana([event("tana:event:a", 3, people="Anna@Acme.com (required); bo@beta.io; anna@acme.com"),
+                           event("tana:event:visit", 5, people="") | {"people": ME + " (organizer)",
+                                                                       "location": "Site"}]), NOW)
+    got = {r["event_uri"]: r["attendees"] for r in prep.rows(db, NOW)}
+    assert got == {"tana:event:a": '["anna@acme.com", "bo@beta.io"]', "tana:event:visit": "[]"}

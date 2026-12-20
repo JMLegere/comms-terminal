@@ -689,7 +689,8 @@ def prep_row(m: dict) -> dict:
             "links": [{"kind": "tana", "target": m["brief"], "label": "Brief"}] if m["brief"] else [],
             "history": [], "draft_ready": False, "slack_time": m["slack_time"], "risk": m["risk"],
             "prepared": m["prepared"], "has_prep": bool(m["has_prep"]), "unread": m["unread"],
-            "location": m["location"], "leave_at": m["leave_at"], "end_at": m["end_at"]}
+            "location": m["location"], "leave_at": m["leave_at"], "end_at": m["end_at"],
+            "attendees": json.loads(m["attendees"])}
 
 
 ALERT_MOBILE = "alert_mobile"  # service_settings: where the At-risk SMS goes; absent = no SMS

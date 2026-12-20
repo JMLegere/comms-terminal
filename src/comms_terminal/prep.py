@@ -12,9 +12,13 @@ Fail safe: a Meeting without Prep, or any Prep while the last read failed, count
 as for a Promise (promises.risk): the Meeting's start is its time, Prep minutes its work (none once Prepped), and
 Travel minutes its travel.
 
+Each Prep keeps its Meeting's attendees' addresses, less Jeremy's (FR-PR-30), so readers such as Orient Today can
+name the Organizations it is with.
+
 Interface: refresh (the Service's loop), rows (readers: Today, the Promises page, the At-risk SMS).
 """
 
+import json
 import re
 import time
 from datetime import datetime, timedelta
@@ -31,6 +35,7 @@ DAYS = 7
 EVERY = 300  # seconds between reads
 TIME = re.compile(r"(\d{4}-\d\d-\d\dT\d\d:\d\d[+-]\d\d:\d\d)->(\d\d:\d\d[+-]\d\d:\d\d|\d{4}-\d\d-\d\dT\S+)")
 DOMAIN = re.compile(r"@([a-z0-9.-]+\.[a-z]{2,})", re.I)
+ADDRESS = re.compile(r"[a-z0-9._%+-]+@[a-z0-9.-]+\.[a-z]{2,}", re.I)
 
 _MEETING_ID = re.compile(r"tana:event:[A-Za-z0-9_-]{1,512}")
 _PIN_ID = re.compile(r"tana:[A-Za-z0-9_-]+:[A-Za-z0-9_-]{1,512}")
@@ -70,6 +75,12 @@ def is_meeting(event: dict, own: set[str]) -> bool:
     domains = {inbox._org(d.lower()) for d in DOMAIN.findall(event.get("people") or "")}
     return bool(domains - own) or (domains <= own and "attendees(" not in (event.get("people") or "")
                                    and bool(event.get("location")))
+
+
+def attendees(event: dict, mine: set[str]) -> list[str]:
+    """The addresses in the event's people text other than Jeremy's own, lower case, once each, in order."""
+    found = (a.lower() for a in ADDRESS.findall(event.get("people") or ""))
+    return [a for a in dict.fromkeys(found) if a not in mine]
 
 
 def _pins(event: dict) -> list[str]:
@@ -127,7 +138,7 @@ def read(client, own: set[str], now: datetime, mine: set[str] = frozenset()) -> 
                     "start_at": promises._iso(when[0]), "end_at": promises._iso(when[1]),
                     "location": e.get("location"), "has_prep": int(bool(f)), "brief": f.get("brief"),
                     "prep_minutes": f.get("prep_minutes"), "travel_minutes": f.get("travel_minutes"),
-                    "prepped": f.get("prepped", 0)})
+                    "prepped": f.get("prepped", 0), "attendees": json.dumps(attendees(e, mine))})
     return merged(out)
 
 
@@ -146,7 +157,7 @@ def merged(rows: list[dict]) -> list[dict]:
 
 
 COLUMNS = ("event_uri", "title", "start_at", "end_at", "location", "has_prep", "brief", "prep_minutes",
-           "travel_minutes", "prepped")
+           "travel_minutes", "prepped", "attendees")
 
 
 def refresh(db, client, now: datetime | None = None) -> bool:
